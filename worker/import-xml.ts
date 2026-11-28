@@ -16,6 +16,7 @@ import { esc } from "./core/telegram.ts";
 import { feedSupplier, feedFilter, findItems, flattenGoogleFeed, flattenVarDeger, itemsToGroups, supplierPayload, type Feed, type Supplier } from "../lib/supplier-xml.ts";
 import { fetchApiItems, loadSupplierSecrets } from "../lib/supplier-api.ts";
 import { applyBarcodeOwners, loadBarcodeOwners } from "./core/barcode-owner.ts";
+import { autoArchive } from "./core/auto-archive.ts";
 // REST API XML yanıtı için worker'ın kendi ayrıştırıcısı (lib/ dosyası paket çözemez: Actions yalnızca worker/node_modules kurar)
 const apiXml = new XMLParser({ ignoreAttributes: true, trimValues: true, parseTagValue: false });
 
@@ -271,12 +272,14 @@ async function importSupplier(db: any, sup: any, dry: boolean, actor: string) {
       if (error) throw new Error(error.message);
       zeroed += data?.length ?? 0;
     }
+    // Kalkan + 14 gündür değişmeyen ürünler arşive, geri gelenler yeniden açılır (migration 105). Yalnızca XML güvenliyse arşivlenir.
+    const aa = await autoArchive(db, source, safe ? gone : [], [...inXml]);
     const failed = (count.error ?? 0) + errors.length;
     await finish({
       status: failed ? "partial" : "ok", failed,
-      message: (feeds.length > 1 ? `${perFeed.join(", ")} · ` : "") + (safe ? `XML'den kalkan ${gone.length} ürün (${zeroed} varyantın stoğu 0 yapıldı${zr.why !== "normal" ? `; ${zr.why}` : ""})` : `XML'den kalkan ${gone.length} ürün çok fazla, güvenlik için stokları sıfırlanmadı (XML eksik inmiş olabilir)`),
+      message: (feeds.length > 1 ? `${perFeed.join(", ")} · ` : "") + (aa.archived || aa.restored || aa.error ? `arşiv: ${aa.archived} kalkan ürün arşivlendi, ${aa.restored} geri gelen açıldı${aa.error ? ` (HATA: ${aa.error})` : ""} · ` : "") + (safe ? `XML'den kalkan ${gone.length} ürün (${zeroed} varyantın stoğu 0 yapıldı${zr.why !== "normal" ? `; ${zr.why}` : ""})` : `XML'den kalkan ${gone.length} ürün çok fazla, güvenlik için stokları sıfırlanmadı (XML eksik inmiş olabilir)`),
     });
-    console.log(`${sup.code} bitti`, count, { xmlErrors: errors.length, gone: gone.length, zeroed });
+    console.log(`${sup.code} bitti`, count, { xmlErrors: errors.length, gone: gone.length, zeroed, archived: aa.archived, restored: aa.restored });
     await db.from("suppliers").update({ last_feed_hash: fh, last_feed_at: new Date().toISOString() }).eq("code", sup.code);
     // Satış hızı için tedarikçi stok düşüşü (ürün seçimi / fırsat puanı, migration 051)
     const snap = await db.rpc("snap_supplier_stock", { p_source: source });
