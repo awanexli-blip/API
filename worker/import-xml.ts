@@ -15,6 +15,7 @@ import { notifyOnce } from "./core/notify.ts";
 import { esc } from "./core/telegram.ts";
 import { feedSupplier, feedFilter, findItems, flattenGoogleFeed, flattenVarDeger, itemsToGroups, supplierPayload, type Feed, type Supplier } from "../lib/supplier-xml.ts";
 import { fetchApiItems, loadSupplierSecrets } from "../lib/supplier-api.ts";
+import { applyBarcodeOwners, loadBarcodeOwners } from "./core/barcode-owner.ts";
 // REST API XML yanıtı için worker'ın kendi ayrıştırıcısı (lib/ dosyası paket çözemez: Actions yalnızca worker/node_modules kurar)
 const apiXml = new XMLParser({ ignoreAttributes: true, trimValues: true, parseTagValue: false });
 
@@ -236,6 +237,11 @@ async function importSupplier(db: any, sup: any, dry: boolean, actor: string) {
       if (vs.length === k.stocks.size && vs.every((v) => k.stocks.get(v.sku) === Number(v.stock ?? 0))) { count.unchanged = (count.unchanged ?? 0) + 1; continue; }
       toSave.push({ row: it.row, hash: it.hash, payload: { sku: it.payload.sku, variants: vs.map((v) => ({ sku: v.sku, stock: v.stock })) } });
     }
+    // Barkodu başka üründe kayıtlı yeni ürün her turda "duplicate key" ile düşüyordu (K 28.11 yük azaltma, core/barcode-owner.ts)
+    const bo = applyBarcodeOwners(toSave, await loadBarcodeOwners(db, toSave), new Set(known.keys()));
+    for (const s of bo.skipped) { count.skipped = (count.skipped ?? 0) + 1; rows.push({ job_id: job.id, row_no: s.row, sku: s.sku, status: "skipped", errors: { _: s.error } }); }
+    if (bo.skipped.length || bo.dropped) console.log(`${sup.code}: barkodu başka üründe kayıtlı ${bo.skipped.length} yeni ürün atlandı, ${bo.dropped} varyantta çakışan barkod yükten çıkarıldı`);
+    toSave.length = 0; toSave.push(...bo.keep);
     console.log(`${sup.code}: ${items.length} ürün, ${toSave.length} değişmiş (${count.unchanged ?? 0} aynı, gönderilmedi)`);
     for (const [n, part] of chunk(toSave, 50).entries()) {
       const data = await saveBatch(part);
