@@ -13,6 +13,7 @@ import { isRealGtin } from "../marketplaces/amazon.ts";
 import { loadBrandMatcher, neutralizeCompat } from "./brand-risk.ts";
 import { genderOf } from "./attr-infer.ts";
 import { tySafeCheck, parseTySafe, brandKey, TY_NOBRAND, type TySafeCfg } from "./ty-safe.ts";
+import { pzBrandGate, loadPzPrefixes } from "./pz-brand.ts";
 // K 27.11: iki görsel model fotoğraf/ambalaj/metinde marka görmedi (worker/vision-attrs.ts) -> Trendyol "Ürünümün Markası Yok"
 const noBrandOk = (p: any) => String(p?.attributes?.["Markasız doğrulandı"] ?? "").toLocaleLowerCase("tr") === "evet";
 import { trendyolRuleBlock, inScopeAny, inScopeForSend, vatSuspect, toyMismatch, adultMismatch } from "../../lib/scope.ts";
@@ -462,7 +463,8 @@ export async function processSendJobs(ctx: DbCtx, worker: string): Promise<SendR
           if (ctx.marketplaceId === "trendyol") { const tr = trendyolRuleBlock(p.title); if (tr) { fail(key, p, v, tr); continue; } }
           // Pazarama (K 27.11): ürün tedarikçi markasıyla (Eco Lounge/TCX) açılıyor; fotoğrafta/açıklamada başka marka varsa "Hatalı Marka" olur.
           // Yalnızca iki görsel modelin marka görmediği ürün gider (worker/vision-attrs.ts; pilotta İBİCO / PABLITO / Ew's Kitchenware çıktı).
-          if (ctx.marketplaceId === "pazarama" && !noBrandOk(p)) { fail(key, p, v, "Fotoğrafta/açıklamada marka kontrolü yapılmadı ya da marka görünüyor (görsel inceleme gerekli)"); continue; }
+          // K 28.11: gerçek marka (GTIN + Pazarama listesinde birebir + lisanssız) ya da görselle doğrulanmış markasız (worker/core/pz-brand.ts)
+          let pzBrand: string | null = null;
           if (tySafe) {
             const srcCat = manualCat ? "manual" : ctx.catMap.get(p.category)?.category_id ? "map" : categoryId ? "predicted" : "none";
             const dupB = await tyDupBarcodes(vlist.map((x: any) => keyFor(p.source, x)).filter(Boolean));
@@ -504,7 +506,7 @@ export async function processSendJobs(ctx: DbCtx, worker: string): Promise<SendR
           // "*" = her ürün XML'deki kendi markasıyla (tedarikçi markalarını kullanma yetkisi var; K, 25.10 Royal Tedarik)
           const sb = fromSupplier ? supBrand.get(p.source) ?? "" : "";
           // Güvenli liste: her zaman ürünün kendi (gerçek) markası; mağaza/tedarikçi markası başkasının barkodlu ürününe takılmaz ("Hatalı Marka")
-          const brand = tySafe ? (noBrandOk(p) ? TY_NOBRAND : String(p.brand ?? "").trim().slice(0, 100)) : fromSupplier ? (sb === "*" ? String(p.brand ?? "").trim().slice(0, 100) : pickBrand(sb, p.sku)) : (await brandOk(p.brand)) ? p.brand : "";
+          const brand = pzBrand ? pzBrand : tySafe ? (noBrandOk(p) ? TY_NOBRAND : String(p.brand ?? "").trim().slice(0, 100)) : fromSupplier ? (sb === "*" ? String(p.brand ?? "").trim().slice(0, 100) : pickBrand(sb, p.sku)) : (await brandOk(p.brand)) ? p.brand : "";
           if (fromSupplier && !brand) { fail(key, p, v, "Ürünün XML'de markası yok (tedarikçi ayarı: kendi markası)"); continue; }
           if (!groups.has(brand)) groups.set(brand, []);
           groups.get(brand)!.push(np);

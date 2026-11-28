@@ -64,6 +64,11 @@ const LICENSED = /(disney|marvel|pixar|frozen|elsa|mickey|minnie|spider[\s-]?man
 // "X uyumlu" / "X için" uyumluluk ifadesi marka iddiası değildir (Samsung uyumlu batarya): eşleşme öncesi çıkarılır
 const COMPAT = /([\p{L}\d+\s-]{2,40})\s(uyumlu|için|ile uyumlu)\b/gu;
 
+/** Başlık/marka adında lisanslı/korumalı marka sözcüğü (uyumluluk ifadeleri çıkarılır). Yoksa null. */
+export function licensedHit(text: string | null | undefined): string | null {
+  return fold(String(text ?? "")).replace(COMPAT, " ").match(LICENSED)?.[1] ?? null;
+}
+
 /** Trendyol'un resmi "markası yok" markası (canlı 27.11: brands/by-name "Markası Yok" -> id 3024252). Yalnızca doğrulanmış markasız ürün. */
 export const TY_NOBRAND = "Ürünümün Markası Yok";
 /** Markasız ürünlerde kendi iç barkodumuz: ASCII, tekil, makul uzunluk */
