@@ -7,6 +7,9 @@
 // Saf mantık (ağ yok: marka sorgusu parametre), testleri tests/pz-brand.test.ts.
 import { placeholderBrand, isTyGtin, gtinPrefix, licensedHit } from "./ty-safe.ts";
 
+// Pazarama ek lisanslı karakter/marka listesi (28.11 denemesinde lisanslı puzzle'lar Disney/DreamWorks karakterleriyle geçmişti; ty-safe LICENSED bunları kapsamıyor)
+const PZ_LICENSED = /(?<![\p{L}])(incredibles|vampirina|lion king|aslan kral|gabby|gorjuss|pixar|dreamworks|kung fu panda|cinderella|külkedisi|101 dalmatian|dalmatian|dalmaçyalı|toy story|cars 3|moana|vaiana|rapunzel|zootropolis|trolls|shrek|minion|sünger bob|spongebob|ben 10|miraculous|şirinler|smurf|bluey|peppa|pj masks|paw patrol|sonic|süper mario|mario kart|tom ve jerry|tom and jerry|powerpuff|rubble|cocomelon|matchbox|tomy|play-doh|monster high|lol surprise|labubu|squishmallow|hatchimals|furby|disney|marvel|coco puzzle)(?![\p{L}])/iu;
+
 export type PzBrandInput = { brand?: string | null; title?: string | null; description?: string | null; barcode?: string | null; verifiedNoBrand: boolean };
 export type PzBrandCtx = { exists: (brand: string) => Promise<boolean>; extraPlaceholders?: string[]; knownPrefixes?: Set<string> };
 export type PzBrandDecision = { ok: true; path: "real" | "nobrand"; brand?: string } | { ok: false; reason: string };
@@ -17,7 +20,7 @@ export async function pzBrandGate(p: PzBrandInput, ctx: PzBrandCtx): Promise<PzB
     const code = String(p.barcode ?? "").trim();
     if (!isTyGtin(code)) return { ok: false, reason: `Pazarama gerçek marka yolu: "${brand}" markalı ürünün barkodu gerçek GTIN değil` };
     if (ctx.knownPrefixes) { const pre = gtinPrefix(code); if (pre != null && !ctx.knownPrefixes.has(pre)) return { ok: false, reason: `Pazarama gerçek marka yolu: firma kodu katalogda tek (${code}), rastgele üretilmiş barkod şüphesi` }; }
-    const lic = licensedHit(brand) ?? licensedHit(p.title) ?? licensedHit(p.description);
+    const lic = licensedHit(brand) ?? licensedHit(p.title) ?? licensedHit(p.description) ?? `${brand} ${p.title ?? ""}`.replace(/İ/g, "i").toLowerCase().match(PZ_LICENSED)?.[1];
     if (lic) return { ok: false, reason: `Pazarama gerçek marka yolu: marka/lisans riski ("${lic}")` };
     let found: boolean;
     try { found = await ctx.exists(brand); } catch (e: any) { return { ok: false, reason: `Pazarama marka sorgusu başarısız (geçici): ${String(e?.message ?? e).slice(0, 120)}` }; }

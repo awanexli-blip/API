@@ -21,6 +21,12 @@ test("iç barkodlu gerçek marka elenir", async () => {
   const r = await pzBrandGate({ brand: "Sunman", title: "x", barcode: "AKYI12345", verifiedNoBrand: false }, { exists });
   assert.equal(r.ok, false);
 });
+test("lisanslı karakter puzzle elenir (Incredibles, Vampirina, Tomy)", async () => {
+  for (const title of ["Incredibles 2 Frame Puzzle 24 Parça", "VP709 Vampirina 50 Parça Çocuk Puzzle", "Tomy Toomies Ördekler"]) {
+    const r = await pzBrandGate({ brand: "Sunman", title, barcode: "8690000000005", verifiedNoBrand: false }, { exists });
+    assert.equal(r.ok, false, title);
+  }
+});
 test("yer tutucu: doğrulanmamış ret, doğrulanmış markasız yol", async () => {
   assert.equal((await pzBrandGate({ brand: "Eco Lounge", title: "x", verifiedNoBrand: false }, { exists })).ok, false);
   const r = await pzBrandGate({ brand: "NW NessiWorld", title: "x", verifiedNoBrand: true }, { exists });
