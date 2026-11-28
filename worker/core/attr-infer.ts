@@ -218,6 +218,8 @@ export function inferAttribute(name: string, vals: AttrValue[], title: string, d
     const c = norm(category), t = norm(title);
     return (/oyuncak|oyun set/.test(c) || / oyuncak/.test(t)) && !/bebek oyunca|okul öncesi|0 ?24 ?ay/.test(`${c} ${t}`) ? pick(vals, ["3+ Yaş", "+3 Yaş", "3 Yaş +"]) : null;
   }
+  // Bebek türü yalnızca başlıkta açıkça yazıyorsa (K 28.11: uydurma yok): "bez bebek", "et bebek", "kadife", manken/Barbie/Ken (model bebek)
+  if (/bebek türü/.test(lo(name))) { const t = norm(title); return pick(vals, / bez bebek/.test(t) ? ["Bez Bebek"] : / et bebek/.test(t) ? ["Et Bebek"] : / kadife/.test(t) ? ["Kadife Bebek"] : / barbie| manken| ken /.test(t) ? ["Model Bebek", "Model Bebekler"] : []); }
   if (/oyuncak araç türü/.test(lo(name))) return pick(vals, toyVehicle(norm(title)));
   if (/peluş tipi/.test(lo(name))) return pick(vals, ["Oyuncak Peluşlar"]);
   if (/vantilatör tipi/.test(lo(name))) { const t = norm(title); return pick(vals, / boyun/.test(t) ? ["Boyun"] : / usb/.test(t) ? ["USB"] : / masaüstü/.test(t) ? ["Masaüstü"] : / mini/.test(t) ? ["Mini Fan"] : / ayaklı/.test(t) ? ["Ayaklı"] : []); }
