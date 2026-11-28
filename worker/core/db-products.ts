@@ -634,7 +634,9 @@ export async function requeueFixable(ctx: DbCtx, max = 3000): Promise<{ requeued
     }
   }
   if (picked.length < max) {
-    const since = new Date(Date.now() - 6 * 3600 * 1000).toISOString();
+    // 24 saat (K 28.11 "gereksiz işleri kaldır"): 6 saatte bir aynı ~3.600 hata (özellik/görsel) yeniden deneniyor, saatte ~20'si geçiyordu.
+    // Kategorisi sonradan eşlenenler yukarıdaki öncelikli yoldan 2 saatte alınır.
+    const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
     const { data, error } = await ctx.db.from("marketplace_listings").select("listing_key, product_id, last_error")
       .eq("marketplace", ctx.marketplaceId).eq("status", "error").lt("updated_at", since).not("product_id", "is", null).order("updated_at").limit(max * 2);
     if (error) return { skipped: error.message };
