@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { type Props, type Row } from "./shared";
 import { confirmDialog } from "./confirm-dialog";
+import { isHb, mpLabel } from "@/worker/core/mp-family";
 
 const emptyDraft = { xml_category: "", category_id: "", category_name: "", commission_rate: "", vat_rate: "", attributes: "" };
 const STRONG = 0.6; // benzer ürünlerin en az %60'ı aynı kategorideyse öneri "güçlü"
@@ -14,7 +15,7 @@ export default function Categories({ api, notify, marketplace }: Props) {
   const [d, setD] = useState<Row | null>(null); // düzenlenen kayıt (null: form kapalı)
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
-  const label = marketplace === "hepsiburada" ? "Hepsiburada" : "Trendyol";
+  const label = mpLabel(marketplace);
 
   const load = useCallback(async () => {
     try { const r = await api(`/api/categories?mp=${marketplace}`); setMapped(r.mapped); setUnmapped(r.unmapped); } catch (e: any) { notify("err", e.message); }
@@ -96,7 +97,7 @@ export default function Categories({ api, notify, marketplace }: Props) {
               <label className="f">KDV (%)<input type="text" inputMode="decimal" value={d.vat_rate} onChange={(e) => setD({ ...d, vat_rate: e.target.value })} /><small>Boşsa varsayılan KDV</small></label>
             </div>
             <label className="f" style={{ marginTop: 8 }}>Zorunlu özellikler (JSON)
-              <textarea value={d.attributes} placeholder={marketplace === "hepsiburada" ? '[{"name": "renk_variant_property", "value": "Siyah"}]' : '[{"attributeId": 47, "attributeValueId": 1234}]'} onChange={(e) => setD({ ...d, attributes: e.target.value })} />
+              <textarea value={d.attributes} placeholder={isHb(marketplace) ? '[{"name": "renk_variant_property", "value": "Siyah"}]' : '[{"attributeId": 47, "attributeValueId": 1234}]'} onChange={(e) => setD({ ...d, attributes: e.target.value })} />
               <small>Çoğu zaman gerekmez: sistem renk gibi zorunlu özellikleri kendisi doldurmaya çalışır.</small>
             </label>
           </details>

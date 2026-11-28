@@ -10,6 +10,7 @@ import { buildClassifier, type Example } from "./core/classify.ts";
 import { loadBrandMatcher, neutralizeCompat } from "./core/brand-risk.ts";
 import { inScope, vatSuspect } from "../lib/scope.ts";
 import { env, chunk, normFull, arg, SUPPLIER_ARG, readAll } from "./core/util.ts";
+import { isHb } from "./core/mp-family.ts";
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const clamp = (x: number, a = 0, b = 1) => Math.max(a, Math.min(b, x));
@@ -62,7 +63,7 @@ async function main() {
     if (data.length < 1000) break;
   }
   const predict = examples.length >= 50 ? buildClassifier(examples) : null;
-  const brandRisk = mp === "hepsiburada" ? null : await loadBrandMatcher(db);
+  const brandRisk = isHb(mp) ? null : await loadBrandMatcher(db);
   const ownBrand = (b: string) => new RegExp(process.env.OWN_BRANDS ?? "royal", "i").test(b);
 
   // Satış hızı (son 7 gün tedarikçi stok düşüşü)

@@ -37,14 +37,14 @@ for f in "$Q"/*.json; do
   line=$(/usr/bin/node -e '
     const j = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); const i = j.inputs || {};
     const ok = (v, re) => (typeof v === "string" && re.test(v) ? v : "-");
-    console.log([ok(j.file, /^[a-z-]+\.yml$/), ok(i.mode, /^[a-z]{2,10}$/), ok(i.marketplace, /^[a-z]{2,15}$/), ok(i.supplier, /^[a-z0-9-]{2,30}$/), ok(i.count, /^\d{1,3}$/)].join(" "));
+    console.log([ok(j.file, /^[a-z-]+\.yml$/), ok(i.mode, /^[a-z]{2,10}$/), ok(i.marketplace, /^[a-z0-9]{2,15}$/), ok(i.supplier, /^[a-z0-9-]{2,30}$/), ok(i.count, /^\d{1,3}$/)].join(" "));
   ' "$f" 2>/dev/null)
   rm -f "$f"
   read -r file mode mp sup cnt <<< "${line:-- - - - -}"
   log "istek: $file mode=$mode mp=$mp supplier=$sup count=$cnt"
   case "$file" in
     sync.yml)
-      case "$mp" in trendyol|hepsiburada) ;; *) log "desteklenmeyen pazaryeri: $mp"; continue ;; esac
+      case "$mp" in trendyol|hepsiburada|hepsiburada2) ;; *) log "desteklenmeyen pazaryeri: $mp"; continue ;; esac
       case "$mode" in
         update|auto)
           systemctl start --no-block trentakip-orders.service

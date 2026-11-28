@@ -9,24 +9,25 @@ import { dispatchSync } from "@/lib/inbox";
 type Btn = { text: string; callback_data: string }[][];
 export type CmdReply = { text: string; buttons?: Btn };
 
-const MP: Record<string, string> = { t: "trendyol", h: "hepsiburada" };
-const MP_LABEL: Record<string, string> = { trendyol: "Trendyol", hepsiburada: "Hepsiburada" };
-const mpCode = (w?: string) => { const x = String(w ?? "").toLocaleLowerCase("tr"); return /^(ty|trendyol|t)$/.test(x) ? "t" : /^(hb|hepsiburada|h)$/.test(x) ? "h" : x === "" || x === "hepsi" ? "*" : null; };
-const mpList = (c: string) => (c === "*" ? ["trendyol", "hepsiburada"] : [MP[c]]);
-const mpText = (c: string) => (c === "*" ? "Trendyol + Hepsiburada" : MP_LABEL[MP[c]]);
+// h = Hepsiburada ÖzSaray, m = Hepsiburada Mardoni (hepsiburada2, K 28.11)
+const MP: Record<string, string> = { t: "trendyol", h: "hepsiburada", m: "hepsiburada2" };
+const MP_LABEL: Record<string, string> = { trendyol: "Trendyol", hepsiburada: "Hepsiburada ÖzSaray", hepsiburada2: "Hepsiburada Mardoni" };
+const mpCode = (w?: string) => { const x = String(w ?? "").toLocaleLowerCase("tr"); return /^(ty|trendyol|t)$/.test(x) ? "t" : /^(hb|hepsiburada|h|ozsaray|özsaray)$/.test(x) ? "h" : /^(hb2|mardoni|m)$/.test(x) ? "m" : x === "" || x === "hepsi" ? "*" : null; };
+const mpList = (c: string) => (c === "*" ? ["trendyol", "hepsiburada", "hepsiburada2"] : [MP[c]]);
+const mpText = (c: string) => (c === "*" ? "Trendyol + Hepsiburada (ÖzSaray, Mardoni)" : MP_LABEL[MP[c]]);
 const BARCODE = /^[A-Za-z0-9ÖöÇçŞşİıĞğÜü._\-]{3,40}$/;
 const tl = (n: unknown) => `${Number(n ?? 0).toLocaleString("tr-TR", { maximumFractionDigits: 2 })} TL`;
 const ok = (data: string, label = "✅ Onayla"): Btn => [[{ text: label, callback_data: data }, { text: "Vazgeç", callback_data: "c:x" }]];
 
 export const CMD_HELP = `<b>Acil durum komutları</b> (canlıya dokunanlar onay ister)
 /ara &lt;kelime&gt; — ilan bul (barkod, stok, fiyat)
-/durdur &lt;barkod&gt; [ty|hb] — ürünün satışını durdur (stok 0)
-/ac &lt;barkod&gt; [ty|hb] — durdurulan ürünü yeniden aç
-/fiyat &lt;barkod&gt; &lt;tutar&gt; [ty|hb] — elle fiyat (zarar ettiriyorsa uygulanmaz)
-/fiyatsil &lt;barkod&gt; [ty|hb] — elle fiyatı kaldır (formüle dön)
-/satisdurdur [ty|hb] — TÜM satışı durdur (her ilana stok 0)
-/satisac [ty|hb] — satışı yeniden aç
-/senkron [ty|hb] — stok/fiyatı şimdi güncelle
+/durdur &lt;barkod&gt; [ty|hb|hb2] — ürünün satışını durdur (stok 0)
+/ac &lt;barkod&gt; [ty|hb|hb2] — durdurulan ürünü yeniden aç
+/fiyat &lt;barkod&gt; &lt;tutar&gt; [ty|hb|hb2] — elle fiyat (zarar ettiriyorsa uygulanmaz)
+/fiyatsil &lt;barkod&gt; [ty|hb|hb2] — elle fiyatı kaldır (formüle dön)
+/satisdurdur [ty|hb|hb2] — TÜM satışı durdur (her ilana stok 0)
+/satisac [ty|hb|hb2] — satışı yeniden aç
+/senkron [ty|hb|hb2] — stok/fiyatı şimdi güncelle
 Pazaryeri yazılmazsa ikisi birden. Diğer mesajlar: durum asistanı.`;
 
 // Mesaj metni komutsa cevap, değilse null (asistana gider)
@@ -41,14 +42,14 @@ export async function handleCommand(text: string): Promise<CmdReply | null> {
       const term = rest.join(" ").replace(/[%,()*]/g, " ").trim().slice(0, 60);
       if (term.length < 2) return { text: "Kullanım: /ara &lt;ürün adında geçen kelime ya da barkod&gt;" };
       const { data, error } = await db.from("marketplace_listings").select("marketplace, listing_key, title, price, stock, status")
-        .or(`listing_key.ilike.%${term}%,title.ilike.%${term}%`).in("marketplace", ["trendyol", "hepsiburada"]).order("stock", { ascending: false }).limit(8);
+        .or(`listing_key.ilike.%${term}%,title.ilike.%${term}%`).in("marketplace", ["trendyol", "hepsiburada", "hepsiburada2"]).order("stock", { ascending: false }).limit(8);
       if (error) return { text: `❗ ${error.message}` };
       if (!data?.length) return { text: "Bulunamadı." };
-      return { text: data.map((r: any) => `${r.marketplace === "trendyol" ? "TY" : "HB"} <code>${esc(r.listing_key)}</code> · stok ${r.stock ?? 0} · ${tl(r.price)}${r.status !== "live" ? ` · ${r.status}` : ""}\n${esc(String(r.title ?? "").slice(0, 70))}`).join("\n\n") };
+      return { text: data.map((r: any) => `${r.marketplace === "trendyol" ? "TY" : r.marketplace === "hepsiburada2" ? "HB2" : "HB"} <code>${esc(r.listing_key)}</code> · stok ${r.stock ?? 0} · ${tl(r.price)}${r.status !== "live" ? ` · ${r.status}` : ""}\n${esc(String(r.title ?? "").slice(0, 70))}`).join("\n\n") };
     }
     case "/durdur": case "/ac": case "/fiyatsil": {
       const [bc, w] = rest; const c = mpCode(w);
-      if (!bc || !BARCODE.test(bc) || !c) return { text: `Kullanım: ${cmd} &lt;barkod&gt; [ty|hb]` };
+      if (!bc || !BARCODE.test(bc) || !c) return { text: `Kullanım: ${cmd} &lt;barkod&gt; [ty|hb|hb2]` };
       const found = await listingsOf(bc, c);
       if (!found.length) return { text: `Barkod ${esc(bc)} ${mpText(c)} ilanlarında yok. /ara ile bulun.` };
       const act = cmd === "/durdur" ? "h" : cmd === "/ac" ? "u" : "r";
@@ -57,18 +58,18 @@ export async function handleCommand(text: string): Promise<CmdReply | null> {
     }
     case "/fiyat": {
       const [bc, p, w] = rest; const c = mpCode(w); const price = Number(String(p ?? "").replace(",", "."));
-      if (!bc || !BARCODE.test(bc) || !c || !(price > 0 && price < 1_000_000)) return { text: "Kullanım: /fiyat &lt;barkod&gt; &lt;tutar&gt; [ty|hb]   ör. /fiyat OS13-ABC 499,90 ty" };
+      if (!bc || !BARCODE.test(bc) || !c || !(price > 0 && price < 1_000_000)) return { text: "Kullanım: /fiyat &lt;barkod&gt; &lt;tutar&gt; [ty|hb|hb2]   ör. /fiyat OS13-ABC 499,90 ty" };
       const found = await listingsOf(bc, c);
       if (!found.length) return { text: `Barkod ${esc(bc)} ${mpText(c)} ilanlarında yok.` };
       return { text: `${esc(bc)} · ${mpText(c)}\n${found.map(describe).join("\n")}\n\n→ Fiyat ${tl(price)} olsun? (zarar ettiriyorsa worker uygulamaz, formül fiyatı kalır)`, buttons: ok(`c:p:${c}:${bc}:${Math.round(price * 100) / 100}`) };
     }
     case "/satisdurdur": case "/satisac": {
-      const c = mpCode(rest[0]); if (!c) return { text: `Kullanım: ${cmd} [ty|hb]` };
+      const c = mpCode(rest[0]); if (!c) return { text: `Kullanım: ${cmd} [ty|hb|hb2]` };
       const stop = cmd === "/satisdurdur";
       return { text: stop ? `⚠️ ${mpText(c)}: satıştaki TÜM ilanların stoğu 0 yapılacak. Emin misin?` : `${mpText(c)}: satış yeniden açılsın mı? (stoklar sonraki senkronda geri gelir)`, buttons: ok(`c:${stop ? "s" : "a"}:${c}`, stop ? "⛔ Evet, durdur" : "✅ Evet, aç") };
     }
     case "/senkron": {
-      const c = mpCode(rest[0]); if (!c) return { text: "Kullanım: /senkron [ty|hb]" };
+      const c = mpCode(rest[0]); if (!c) return { text: "Kullanım: /senkron [ty|hb|hb2]" };
       const r = await Promise.all(mpList(c).map((m) => dispatchSync(m)));
       return { text: r.every(Boolean) ? `🔄 ${mpText(c)} senkronu başladı (birkaç dakika).` : "❗ Senkron başlatılamadı (GH_TOKEN?). 15 dk içinde kendiliğinden çalışır." };
     }

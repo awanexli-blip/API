@@ -7,7 +7,7 @@ import { applyRules, rulesFor, type PricingRule } from "@/worker/pricing-rules";
 import { salePriceOf } from "@/worker/core/sale-price";
 import { tl, type Api, type Row } from "./shared";
 
-const MARKETS = [["trendyol", "Trendyol"], ["hepsiburada", "Hepsiburada"], ["amazon", "Amazon TR"]] as const;
+const MARKETS = [["trendyol", "Trendyol"], ["hepsiburada", "Hepsiburada ÖzSaray"], ["hepsiburada2", "Hepsiburada Mardoni"], ["amazon", "Amazon TR"]] as const;
 
 // Ürün detayında: her pazaryerinin fiyat ayarları + akıllı kâr kurallarıyla tahmini satış fiyatı ve net kâr
 // (varsayılan komisyonla; canlıda ilanın kendi komisyonu kullanılır)

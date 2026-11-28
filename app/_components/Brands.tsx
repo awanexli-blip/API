@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { when, type Props, type Row } from "./shared";
 import BrandInput from "./BrandInput";
+import { mpLabel } from "@/worker/core/mp-family";
 
 export default function Brands({ api, notify, marketplace }: Props) {
   const [d, setD] = useState<Row | null>(null);
@@ -10,7 +11,7 @@ export default function Brands({ api, notify, marketplace }: Props) {
   const [busy, setBusy] = useState(false);
   const [block, setBlock] = useState<Row[] | null>(null);
   const [word, setWord] = useState("");
-  const label = marketplace === "hepsiburada" ? "Hepsiburada" : "Trendyol";
+  const label = mpLabel(marketplace);
 
   const load = useCallback(async () => {
     try { const r = await api(`/api/brands?mp=${marketplace}`); setD(r); setBrand(r.current ?? ""); } catch (e: any) { notify("err", e.message); }

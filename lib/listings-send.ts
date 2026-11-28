@@ -1,6 +1,8 @@
 import { createHash } from "crypto";
 import { admin, MARKETPLACES, type Actor } from "@/lib/server";
 import { dispatchWorkflow } from "@/lib/github";
+import { isHb, mpLabel } from "@/worker/core/mp-family";
+import { siblingHeld } from "@/worker/core/mp-split";
 
 const UUID = /^[0-9a-f-]{36}$/i;
 // worker/core/db-products.ts listingKeyOf ile aynı: BayilikXML ürünleri "OS13-" + SKU, diğerleri varyant barkodu
@@ -19,7 +21,9 @@ export async function queueSend(a: Actor, b: { product_ids?: unknown; marketplac
     const { data: ms } = await admin().from("marketplace_settings").select("enabled").eq("marketplace", marketplace).maybeSingle();
     if (!ms?.enabled) return fail(marketplace === "amazon"
       ? "Amazon kapalı: kimlik bilgilerini girip Amazon → Fiyat ayarları'ndan aç (docs/AMAZON_KURULUM.md)"
-      : "Hepsiburada kapalı: Hepsiburada → Fiyat ayarları'ndan aç");
+      : isHb(marketplace)
+        ? `${mpLabel(marketplace)} kapalı: ${marketplace === "hepsiburada2" ? "sunucuda HB2_* kimlik bilgileri tanımlanıp " : ""}${mpLabel(marketplace)} → Fiyat ayarları'ndan "Bu pazaryeri aktif" işaretlenmeli`
+        : "Hepsiburada kapalı: Hepsiburada → Fiyat ayarları'ndan aç");
   }
   const ids: string[] = [...new Set<string>((Array.isArray(b.product_ids) ? b.product_ids : []).filter((x: unknown) => typeof x === "string" && UUID.test(x)))];
   if (!ids.length || ids.length > 200) return fail("1-200 ürün seç");
@@ -37,6 +41,12 @@ export async function queueSend(a: Actor, b: { product_ids?: unknown; marketplac
       if (!key) { problems.push(`${p.title}: barkod yok`); continue; }
       rows.push({ marketplace, listing_key: key, variant_id: v.id, product_id: p.id, status: "queued", title: p.title, last_error: null, updated_at: now });
     }
+  }
+  // Mağazalar arası dağılım (K 28.11, "farklı ürünler"): öteki Hepsiburada mağazasında ilanı olan varyant bu mağazaya sıraya alınmaz (worker/core/mp-split.ts)
+  if (rows.length && isHb(marketplace)) {
+    let held: Set<string>;
+    try { held = await siblingHeld(db, marketplace, rows.map((r) => r.variant_id)); } catch (e: any) { return dbFail({ message: String(e?.message ?? e) }); }
+    for (const r of [...rows]) if (held.has(r.variant_id)) { problems.push(`${r.title}: öteki Hepsiburada mağazasında zaten var (bir ürün tek mağazada olur)`); rows.splice(rows.indexOf(r), 1); }
   }
   // Yayındaki ilan: yeniden gönderim = güncelleme (değişen başlık/açıklama/görsel gider, fiyat-stok senkronla; ilan "yayında" kalır).
   // Onay bekleyen / gönderilmiş / sırada olan yeniden sıraya alınmaz.

@@ -5,7 +5,7 @@ import Icon from "./Icon";
 import Holds from "./Holds";
 import { statusTr, when, type Api, type Notify, type Row } from "./shared";
 
-const MP: Record<string, string> = { trendyol: "Trendyol", hepsiburada: "Hepsiburada", amazon: "Amazon TR" };
+const MP: Record<string, string> = { trendyol: "Trendyol", hepsiburada: "Hepsiburada ÖzSaray", hepsiburada2: "Hepsiburada Mardoni", amazon: "Amazon TR" };
 const MODE: Record<string, string> = { preview: "Önizleme", update: "Güncelleme", create: "Ürün açma", auto: "Otomatik" };
 const ago = (s?: string) => {
   if (!s) return "-";

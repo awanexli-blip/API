@@ -70,7 +70,7 @@ export function invoiceItemName(lineTitle: string, known: (string | null | undef
 }
 
 // Pazaryerinin karşıladığı indirim bireysel faturaya eklenir mi (Trendyol rehberi: evet). Hepsiburada: doğrulanmadı, eklenmez.
-export const mpDiscInInvoice = (marketplace?: string | null) => marketplace !== "hepsiburada";
+export const mpDiscInInvoice = (marketplace?: string | null) => marketplace !== "hepsiburada" && marketplace !== "hepsiburada2";
 
 export function buildInvoice(o: InvOrder, now = new Date()) {
   if (!o.lines.length) throw new Error("Sipariş satırı yok");

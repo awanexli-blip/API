@@ -6,6 +6,7 @@ import { supabase } from "@/lib/supabase-browser";
 import { useApi, type Notify } from "../_components/shared";
 import dynamic from "next/dynamic";
 import Icon from "../_components/Icon";
+import { isHb, mpLabel } from "@/worker/core/mp-family";
 import Upcoming, { UPCOMING } from "../_components/Upcoming";
 import { applyTheme, currentTheme, type Theme } from "../_components/theme";
 // Modern Web Guidance (performance, "JavaScript Code-Splitting"): sekmeler ayrı parçalar; giriş ekranı ve ilk sekme yalnızca
@@ -39,7 +40,8 @@ const Descriptions = dynamic(() => import("../_components/Descriptions"), { load
 type Role = "viewer" | "editor" | "admin";
 const MARKETS: { id: string; label: string; live: boolean }[] = [
   { id: "trendyol", label: "Trendyol", live: true },
-  { id: "hepsiburada", label: "Hepsiburada", live: true },
+  { id: "hepsiburada", label: mpLabel("hepsiburada"), live: true },
+  { id: "hepsiburada2", label: mpLabel("hepsiburada2"), live: true }, // K 28.11: ikinci HB mağazası (kapalıyken sekmelerde nedeni yazılı)
   { id: "amazon", label: "Amazon TR", live: true },
   ...UPCOMING.filter((u) => u.id !== "hepsiburada" && u.id !== "amazon").map((u) => ({ id: u.id, label: u.label, live: false })),
 ];

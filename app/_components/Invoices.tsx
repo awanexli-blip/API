@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { tl, when, type Api, type Notify, type Row } from "./shared";
 import { confirmDialog } from "./confirm-dialog";
+import { isHb } from "@/worker/core/mp-family";
 
 // Faturalar (GİB e-Arşiv portalı, /api/invoices): sistem taslak oluşturur, K portalda toplu seçip tek SMS ile imzalar,
 // "İmzalananları kontrol et" durumu okur, imzalılar denemeden sonra Trendyol'a yüklenir, Hepsiburada'ya fatura linki gider (K 17.11). Sistem fatura imzalamaz.
@@ -19,10 +20,10 @@ const dup = (r: Row) => /^MÜKERRER/.test(r.invoice?.error ?? "");
 const inTab: Record<Tab, (r: Row) => boolean> = {
   todo: (r) => !r.invoice || ["error", "deleted", "creating"].includes(r.invoice.status),
   sign: (r) => r.invoice?.status === "draft",
-  upload: (r) => r.invoice?.status === "signed" && (r.marketplace === "trendyol" || r.marketplace === "hepsiburada") && !dup(r),
+  upload: (r) => r.invoice?.status === "signed" && (r.marketplace === "trendyol" || isHb(r.marketplace)) && !dup(r),
   warn: (r) => !!r.invoice?.error,
   all: () => true,
-  hb: (r) => r.marketplace === "hepsiburada" && ["signed", "uploaded"].includes(r.invoice?.status),
+  hb: (r) => isHb(r.marketplace) && ["signed", "uploaded"].includes(r.invoice?.status),
   ret: () => false,
 };
 const EMPTY: Record<Tab, string> = { todo: "Fatura kesilecek sipariş yok.", sign: "İmza bekleyen taslak yok.", upload: "Pazaryerine yüklenecek fatura yok.", warn: "Uyarı yok.", all: "Son 60 günde sipariş yok.", hb: "Hepsiburada faturası yok.", ret: "İade yok." };

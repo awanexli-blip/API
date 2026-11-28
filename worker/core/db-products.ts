@@ -12,8 +12,9 @@ import { marginFor, type DynMargin } from "./dynamic-margin.ts";
 import { isRealGtin } from "../marketplaces/amazon.ts";
 import { loadBrandMatcher, neutralizeCompat } from "./brand-risk.ts";
 import { genderOf } from "./attr-infer.ts";
+import { isHb, catalogMp } from "./mp-family.ts";
+import { siblingHeld } from "./mp-split.ts";
 import { tySafeCheck, parseTySafe, brandKey, TY_NOBRAND, type TySafeCfg } from "./ty-safe.ts";
-import { pzBrandGate, loadPzPrefixes } from "./pz-brand.ts";
 // K 27.11: iki görsel model fotoğraf/ambalaj/metinde marka görmedi (worker/vision-attrs.ts) -> Trendyol "Ürünümün Markası Yok"
 const noBrandOk = (p: any) => String(p?.attributes?.["Markasız doğrulandı"] ?? "").toLocaleLowerCase("tr") === "evet";
 import { trendyolRuleBlock, inScopeAny, inScopeForSend, vatSuspect, toyMismatch, adultMismatch } from "../../lib/scope.ts";
@@ -81,7 +82,7 @@ export function priceFor(ctx: Pick<DbCtx, "fx" | "cfg" | "catMap" | "mp" | "mark
   const cost = Number.isFinite(cost0) && cost0 > 0 ? cost0 : 0;
   // Ürün formunda girilen satış fiyatı (KDV dahil; "Satış fiyatı@hepsiburada" o pazaryerinde ezer): olduğu gibi gider (K, 28.10:
   // "fiyatı yazarsam o fiyat, zarar etse bile karışma"). Maliyet yoksa da gider. Boşsa formül.
-  const fixed = salePriceOf(p.attributes, ctx.marketplaceId);
+  const fixed = salePriceOf(p.attributes, catalogMp(ctx.marketplaceId));
   if (!(cost > 0) && !(fixed > 0)) return { ok: false as const, reason: "maliyet yok", cost, comm: ctx.cfg.commissionRate, pcfg: ctx.cfg };
   const panelRate = ctx.catMap.get(p.category)?.commission_rate;
   // Kategori ipucu: pazaryeri kategori adı (gönderimde bulunan) ya da Trendyol'da öğrenilen ad; oran tablosu olan adaptör kullanır (HB EK.4)
@@ -232,14 +233,14 @@ export function pickBrand(spec: string, sku: string): string {
   return list[h % list.length];
 }
 
-export type SendResult = { jobs: number; sent: number; errors: number; noStock: number; excluded?: number; cheaperElsewhere?: number; batchIds: string[]; keys: Map<string, number> };
+export type SendResult = { jobs: number; sent: number; errors: number; noStock: number; otherStore?: number; excluded?: number; cheaperElsewhere?: number; batchIds: string[]; keys: Map<string, number> };
 
 export async function processSendJobs(ctx: DbCtx, worker: string): Promise<SendResult> {
   const out: SendResult = { jobs: 0, sent: 0, errors: 0, noStock: 0, batchIds: [], keys: new Map() };
   const { data: jobs, error } = await ctx.db.rpc("job_claim", { worker, kinds: [`send_products:${ctx.marketplaceId}`], max_n: Number(process.env.SEND_JOBS_PER_RUN ?? 25) });
   if (error || !jobs?.length) return out;
   // Pazaryerinde kayıtlı markalar (yoksa ürün markası yerine pazaryeri varsayılan markası kullanılır)
-  const brandRows = await ctx.db.from("marketplace_brands").select("name_norm").eq("marketplace", ctx.marketplaceId).limit(1);
+  const brandRows = await ctx.db.from("marketplace_brands").select("name_norm").eq("marketplace", catalogMp(ctx.marketplaceId)).limit(1);
   const brandListLoaded = !brandRows.error && (brandRows.data?.length ?? 0) > 0;
   const norm = (s: string) => s.toLocaleLowerCase("tr").replace(/ç/g, "c").replace(/ğ/g, "g").replace(/ı/g, "i").replace(/ö/g, "o").replace(/ş/g, "s").replace(/ü/g, "u").replace(/\s+/g, " ").trim();
   const knownBrand = new Map<string, boolean>();
@@ -247,12 +248,12 @@ export async function processSendJobs(ctx: DbCtx, worker: string): Promise<SendR
     if (!b) return false;
     // Marka listesi indirilmiyor (25.10, veritabanı hafifletme): marka pazaryerinde gönderimde doğrulanır (Trendyol by-name; bulunamazsa ilan hatası)
     if (!brandListLoaded) return true;
-    if (!knownBrand.has(b)) { const r = await ctx.db.from("marketplace_brands").select("brand_id").eq("marketplace", ctx.marketplaceId).eq("name_norm", norm(b)).limit(1); knownBrand.set(b, !!r.data?.length); }
+    if (!knownBrand.has(b)) { const r = await ctx.db.from("marketplace_brands").select("brand_id").eq("marketplace", catalogMp(ctx.marketplaceId)).eq("name_norm", norm(b)).limit(1); knownBrand.set(b, !!r.data?.length); }
     return knownBrand.get(b)!;
   }
 
   // Marka riski listesi Trendyol/Amazon içindir; Hepsiburada'da marka ihlali sorunu yok (K, 22.10): "Galaxy uyumlu kılıf" gibi ürünler gönderilir
-  const brandRisk = ctx.marketplaceId === "hepsiburada" ? null : await loadBrandMatcher(ctx.db);
+  const brandRisk = isHb(ctx.marketplaceId) ? null : await loadBrandMatcher(ctx.db);
   // Tedarikçi ürünlerinin pazaryerindeki markası: tedarikçi ayarı "Pazaryeri markası" (ör. Toptancım -> Tcx, yetki belgesiyle).
   // Boşsa tedarikçi ürünü gönderilmez (mağaza markasıyla açmak istenmiyor; XML markası başkasına kayıtlı olabilir)
   const supBrand = new Map<string, string>();
@@ -342,6 +343,9 @@ export async function processSendJobs(ctx: DbCtx, worker: string): Promise<SendR
       // Marka riski olan pazaryerinde (Trendyol/Amazon) uyumluluk ifadesi markasız: "Android ve iOS Uyumlu" -> "Akıllı Telefon Uyumlu" (brand-risk.ts).
       // Tek sistemli ifade ("Android Uyumlu") kalır ve marka listesiyle gönderilmez
       if (brandRisk) for (const p of products ?? []) { p.title = neutralizeCompat(p.title); if (p.description) p.description = neutralizeCompat(p.description); }
+      // Mağazalar arası dağılım (K 28.11): öteki HB mağazasında ilanı olan varyant bu mağazaya YENİ ilan olarak gönderilmez (worker/core/mp-split.ts)
+      const heldByOther = await siblingHeld(ctx.db, ctx.marketplaceId, (products ?? []).flatMap((p: any) => (p.product_variants ?? []).map((v: any) => v.id)));
+      const otherStoreKeys: string[] = [];
       const groups = new Map<string, NewProduct[]>(); // marka -> ürünler (adaptör çağrısı başına tek marka)
       // Yayındaki ilanı yeniden gönderme = değişen içeriğin güncellenmesi. Son gönderilen içeriğin izi (migration 068 yoksa canlı içerikle karşılaştırılır)
       const sentFp = new Map<string, ContentFp | null>();
@@ -396,7 +400,9 @@ export async function processSendJobs(ctx: DbCtx, worker: string): Promise<SendR
         const pred = ctx.predict ? ctx.predict(p.title, p.category ?? "") : null;
         // Panelde (Gönderilemeyenler) ürüne elle girilen kategori numarası önce gelir
         // Ürün formunda (ya da Gönderilemeyenler'de) bu pazaryeri için seçilen kategori: "Trendyol kategori" / "Hepsiburada kategori"
-        const mc = String(p.attributes?.[`${ctx.mp.label} kategori`] ?? "").trim();
+        // Kategori anahtarı platform geneli: iki HB mağazası da "Hepsiburada kategori" okur (mp.label mağaza adını taşır)
+        const catLabel = isHb(ctx.marketplaceId) ? "Hepsiburada" : ctx.mp.label;
+        const mc = String(p.attributes?.[`${catLabel} kategori`] ?? "").trim();
         const manualCat = /^[\w-]{1,40}$/.test(mc) && /\d/.test(mc) ? mc : null;
         // Sıra (K kararı 22.10: ürünlerin çoğu gitsin, Trendyol gibi ada bakılsın): elle > kategori eşlemesi > tahmin (yüksek) > tedarikçi yolu (güçlü) > tahmin (orta) > ağaç eşleşmesi (güçlü)
         // > tahmin (düşük, %50+) > ağaç eşleşmesi (zayıf). Yanlış kategori Trendyol'dan revize olarak döner (Reddedilenler).
@@ -410,12 +416,12 @@ export async function processSendJobs(ctx: DbCtx, worker: string): Promise<SendR
           // (tahmin "Erkek Fermuarlı Bot"u Fermuar, "Yumurta Çırpıcılı Mikser"i Yumurta kategorisine açmıştı)
           : (pred && pred.level === "yuksek" ? pred : null) ?? strongPath ?? (pred && pred.level !== "dusuk" ? pred : null) ?? (leaf && leaf.score >= 10 ? leaf : null) ?? (pred && pred.confidence >= 0.5 ? pred : null) ?? path ?? leaf ?? null;
         // Elle seçilen kategorinin adı (formda saklanır): komisyon ipucu (HB EK.4) ve kayıt
-        const manualName = manualCat ? String(p.attributes?.[`${ctx.mp.label} kategori adı`] ?? "").split(" > ").pop() || null : null;
+        const manualName = manualCat ? String(p.attributes?.[`${catLabel} kategori adı`] ?? "").split(" > ").pop() || null : null;
         // Eşlemeden gelen kategorinin adı da komisyon ipucu olur (K, 10.11; HB EK.4 adla bakar) ve satış kısıtı denetimine girer
         const mapName = !manualCat ? (ctx.catMap.get(p.category)?.category_name ?? null) : null;
         const baseCat = manualCat ?? ctx.catMap.get(p.category)?.category_id ?? pick?.categoryId ?? null;
         // Hepsiburada takı eşlemesi Kadın dalına gider; başlığı açıkça erkek olan ürün Erkek dalına
-        const maleCat = ctx.marketplaceId === "hepsiburada" && !manualCat && baseCat != null && genderOf(p.title) === "Erkek" ? HB_MALE_JEWELRY[String(baseCat)] : undefined;
+        const maleCat = isHb(ctx.marketplaceId) && !manualCat && baseCat != null && genderOf(p.title) === "Erkek" ? HB_MALE_JEWELRY[String(baseCat)] : undefined;
         const categoryId = maleCat?.id ?? baseCat;
         const catName = maleCat?.name ?? manualName ?? mapName ?? pick?.categoryName ?? null;
         // Çok varyantlı ürün (beden/renk): varyantlar pazaryerinde tek ürün grubu; "aynı başlık" koruması yalnızca ilk varyantta bakılır
@@ -448,6 +454,7 @@ export async function processSendJobs(ctx: DbCtx, worker: string): Promise<SendR
             }
             continue;
           }
+          if (heldByOther.has(v.id)) { otherStoreKeys.push(key); out.otherStore = (out.otherStore ?? 0) + 1; continue; } // öteki mağazada: hata değil, atlanır
           if (p.status !== "active") { fail(key, p, v, "Ürün aktif değil (taslak/arşiv)"); continue; }
           if (!inStock) { noStockKeys.push(key); if (!noStockCounted) { out.noStock++; noStockCounted = true; } continue; }
           if (cheaper) { fail(key, p, v, "Aynı ürünün daha ucuz kopyası var (o gönderilir)"); continue; }
@@ -463,8 +470,7 @@ export async function processSendJobs(ctx: DbCtx, worker: string): Promise<SendR
           if (ctx.marketplaceId === "trendyol") { const tr = trendyolRuleBlock(p.title); if (tr) { fail(key, p, v, tr); continue; } }
           // Pazarama (K 27.11): ürün tedarikçi markasıyla (Eco Lounge/TCX) açılıyor; fotoğrafta/açıklamada başka marka varsa "Hatalı Marka" olur.
           // Yalnızca iki görsel modelin marka görmediği ürün gider (worker/vision-attrs.ts; pilotta İBİCO / PABLITO / Ew's Kitchenware çıktı).
-          // K 28.11: gerçek marka (GTIN + Pazarama listesinde birebir + lisanssız) ya da görselle doğrulanmış markasız (worker/core/pz-brand.ts)
-          let pzBrand: string | null = null;
+          if (ctx.marketplaceId === "pazarama" && !noBrandOk(p)) { fail(key, p, v, "Fotoğrafta/açıklamada marka kontrolü yapılmadı ya da marka görünüyor (görsel inceleme gerekli)"); continue; }
           if (tySafe) {
             const srcCat = manualCat ? "manual" : ctx.catMap.get(p.category)?.category_id ? "map" : categoryId ? "predicted" : "none";
             const dupB = await tyDupBarcodes(vlist.map((x: any) => keyFor(p.source, x)).filter(Boolean));
@@ -499,14 +505,14 @@ export async function processSendJobs(ctx: DbCtx, worker: string): Promise<SendR
             id: key, brand: p.brand ?? "", productCode: p.sku, desi: Number(p.desi) || 1, images: vImages,
             cat: { ...(ctx.catMap.get(p.category) ?? {}), category_id: categoryId, vat_rate: Number(p.vat_rate ?? 20) },
             pid: p.id, known: p.attributes ?? {}, catName, xmlCategory: p.category ?? "",
-            refs: pred?.refs, defaults: { ...(supDefaults.get(p.source) ?? {}), ...productAttrs(p.attributes, ctx.marketplaceId), ...productAttrs(v.attributes, ctx.marketplaceId) }, groupId: multi ? p.sku : undefined, price: pr.price, qty: avail < ctx.minStock ? 0 : Math.min(avail, 20000), asin,
+            refs: pred?.refs, defaults: { ...(supDefaults.get(p.source) ?? {}), ...productAttrs(p.attributes, catalogMp(ctx.marketplaceId)), ...productAttrs(v.attributes, catalogMp(ctx.marketplaceId)) }, groupId: multi ? p.sku : undefined, price: pr.price, qty: avail < ctx.minStock ? 0 : Math.min(avail, 20000), asin,
           };
           // Tedarikçi ürünü: tedarikçi ayarındaki pazaryeri markası; elle girilen ürün: kendi markası (pazaryerinde kayıtlıysa) yoksa mağaza markası
           const fromSupplier = String(p.source ?? "").startsWith("xml:");
           // "*" = her ürün XML'deki kendi markasıyla (tedarikçi markalarını kullanma yetkisi var; K, 25.10 Royal Tedarik)
           const sb = fromSupplier ? supBrand.get(p.source) ?? "" : "";
           // Güvenli liste: her zaman ürünün kendi (gerçek) markası; mağaza/tedarikçi markası başkasının barkodlu ürününe takılmaz ("Hatalı Marka")
-          const brand = pzBrand ? pzBrand : tySafe ? (noBrandOk(p) ? TY_NOBRAND : String(p.brand ?? "").trim().slice(0, 100)) : fromSupplier ? (sb === "*" ? String(p.brand ?? "").trim().slice(0, 100) : pickBrand(sb, p.sku)) : (await brandOk(p.brand)) ? p.brand : "";
+          const brand = tySafe ? (noBrandOk(p) ? TY_NOBRAND : String(p.brand ?? "").trim().slice(0, 100)) : fromSupplier ? (sb === "*" ? String(p.brand ?? "").trim().slice(0, 100) : pickBrand(sb, p.sku)) : (await brandOk(p.brand)) ? p.brand : "";
           if (fromSupplier && !brand) { fail(key, p, v, "Ürünün XML'de markası yok (tedarikçi ayarı: kendi markası)"); continue; }
           if (!groups.has(brand)) groups.set(brand, []);
           groups.get(brand)!.push(np);
@@ -558,10 +564,12 @@ export async function processSendJobs(ctx: DbCtx, worker: string): Promise<SendR
       const dryRun = process.env.SEND_DRY === "1"; // deneme: ilan tablosuna hiçbir şey yazılmaz (yalnızca iş kapanır, canlı gönderim yeni iş ister)
       if (!dryRun) await upsertListings(ctx.db, rows);
       // Stoksuz atlananların panelden kalan "kuyrukta" satırı silinir (yalnızca queued; açılmış/hatalı ilana dokunulmaz)
-      for (let i = 0; !dryRun && i < noStockKeys.length; i += 200)
-        await ctx.db.from("marketplace_listings").delete().eq("marketplace", ctx.marketplaceId).eq("status", "queued").in("listing_key", noStockKeys.slice(i, i + 200));
+      const dropKeys = [...noStockKeys, ...otherStoreKeys]; // stoksuz + öteki mağazadaki ürünlerin bu mağazadaki "kuyrukta" satırı
+      for (let i = 0; !dryRun && i < dropKeys.length; i += 200)
+        await ctx.db.from("marketplace_listings").delete().eq("marketplace", ctx.marketplaceId).eq("status", "queued").in("listing_key", dropKeys.slice(i, i + 200));
       const result = { sent: sentInJob, errors: rows.filter((r) => r.status === "error").length, already: rows.filter((r) => r.status === "live" || r.status === "pending_approval").length,
         ...(noStockKeys.length ? { noStock: noStockKeys.length } : {}),
+        ...(otherStoreKeys.length ? { otherStore: otherStoreKeys.length } : {}),
         ...(contentUpdated ? { contentUpdated, fields } : {}), ...(contentUnsupported ? { contentUnsupported } : {}) };
       if (failedBatches && !sentInJob) throw new Error(`${ctx.mp.label} isteği başarısız (${failedBatches} paket)`);
       await ctx.db.rpc("job_finish", { job_id: job.id, ok: true, res: result, err: null });

@@ -9,7 +9,7 @@ if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) { console.error("GH_REPO geçersiz"); proc
 const part = ["all", "orders"].includes(process.env.DISPATCH_PART ?? "") ? process.env.DISPATCH_PART : "auto";
 let markets;
 try { markets = JSON.parse(process.env.SYNC_MARKETPLACES || '["trendyol","hepsiburada"]'); } catch { console.error("SYNC_MARKETPLACES JSON dizi olmalı"); process.exit(1); }
-const allowed = new Set(["trendyol", "hepsiburada", "amazon"]);
+const allowed = new Set(["trendyol", "hepsiburada", "hepsiburada2", "amazon"]);
 let failed = 0;
 for (const m of markets) {
   if (!allowed.has(m)) { console.error(`bilinmeyen pazaryeri: ${m}`); failed++; continue; }

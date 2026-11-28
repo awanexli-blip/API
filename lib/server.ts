@@ -63,7 +63,7 @@ export const publicOrigin = (req: NextRequest) => {
   return host && /^[a-z0-9.-]+(:\d+)?$/i.test(host) ? `${proto === "http" ? "http" : "https"}://${host}` : req.nextUrl.origin;
 };
 
-export const MARKETPLACES = ["trendyol", "hepsiburada", "amazon"]; // worker/marketplaces/index.ts ile aynı tutulur
+export const MARKETPLACES = ["trendyol", "hepsiburada", "hepsiburada2", "amazon"]; // worker/marketplaces/index.ts ile aynı tutulur
 export const mpOf = (req: NextRequest) => {
   const m = req.nextUrl.searchParams.get("mp") ?? "trendyol";
   return MARKETPLACES.includes(m) ? m : null;

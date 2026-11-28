@@ -51,6 +51,7 @@ BayilikXML (XML)  ->  GitHub Actions (worker/sync.ts)  ->  Trendyol API
 | `worker/marketplaces/` | `types.ts` (Marketplace arayüzü), `index.ts` (kayıt defteri), `trendyol.ts` (API, barkod kuralı, komisyon kaynağı, ürün açma). Yeni pazaryeri = yeni adaptör dosyası + kayıt defterine ekleme |
 | `worker/marketplaces/hepsiburada.ts` | Hepsiburada adaptörü (SIT varsayılan, `HB_ENV=prod`), uçlar canlıda doğrulanmadı |
 | `worker/marketplaces/amazon.ts`, `worker/amazon-tool.ts`, `.github/workflows/amazon-tool.yml`, `app/api/matches` | Amazon TR (SP-API): LWA, ilan raporu, JSON_LISTINGS_FEED stok/fiyat, var olan ASIN'e teklif (LISTING_OFFER_ONLY), ASIN eşleştirme (`marketplace_matches`, migration 014). Kurulum `docs/AMAZON_KURULUM.md` |
+| `worker/core/mp-family.ts`, `worker/core/mp-split.ts`, `worker/test/mp-family.test.ts`, migration 106 | İkinci HB mağazası `hepsiburada2` (Hepsiburada Mardoni, K 28.11): HB ailesi yardımcıları (`isHb`, `catalogMp`: kategori/özellik verisi hepsiburada'dan), mağazalar arası dağılım kuralı (bir ürün tek HB mağazasında; öteki mağazada live/sent/queued/pending_approval/error ilanı olan varyant gönderilmez). Adaptör `createHepsiburada({ id })`, env `HB2_*`. Kapalı başlar (`marketplace_settings.enabled=false`) |
 | `worker/hb-tool.ts`, `.github/workflows/hb-tool.yml` | Hepsiburada test aracı (Actions'tan: ping, categories, suggest, attributes, send, status, stock, price, orders, raw). Kılavuz: `docs/HEPSIBURADA_TEST.md` |
 | `worker/data/hepsiburada/` | `commissions.json` (kategori komisyonu, +KDV), `cargo.json` (desi kargo tarifesi, KDV hariç) |
 | `supabase/migrations/002_marketplaces.sql` | Pazaryeri bazlı ayarlar ve `marketplace` kolonları |
@@ -175,7 +176,9 @@ satış = (maliyet + sabit gider [+ kargo]) / (1 - komisyon - hedef_kâr)
 
 **Amazon TR (GitHub Secrets):** `AMAZON_LWA_CLIENT_ID`, `AMAZON_LWA_CLIENT_SECRET`, `AMAZON_REFRESH_TOKEN`, `AMAZON_SELLER_ID`; Variable: `SYNC_MARKETPLACES` (zamanlı senkrondaki pazaryerleri, JSON dizi). Kurulum: `docs/AMAZON_KURULUM.md`.
 
-**Hepsiburada (GitHub Secrets):** `HB_MERCHANT_ID`, `HB_USERNAME`, `HB_PASSWORD`; Variables: `HB_ENV` (boş=SIT, `prod`), `HB_USER_AGENT`.
+**Hepsiburada (GitHub Secrets):** `HB_MERCHANT_ID`, `HB_USERNAME`, `HB_PASSWORD`; Variables: `HB_ENV` (boş=SIT, `prod`), `HB_USER_AGENT`, `HB_STORE_NAME` (buybox'ta kendi mağaza adı).
+
+**Hepsiburada Mardoni (`hepsiburada2`, yalnızca sunucu `/etc/trentakip/env`):** `HB2_MERCHANT_ID`, `HB2_SERVICE_KEY` (servis anahtarı; ya da `HB2_USERNAME` + `HB2_PASSWORD`), `HB2_USER_AGENT`, `HB2_ENV` (yoksa HB_ENV), `HB2_STORE_NAME` (Mardoni). Salt okunur test: `worker/hb-tool.ts --mp hepsiburada2 ping`.
 
 **GitHub Secrets (worker):** `SUPABASE_URL2`, `SUPABASE_SERVICE_ROLE_KEY2` (25.10 yeni proje; eski adlar ölü projeye işaret eder), `XML_URL`, `TRENDYOL_SELLER_ID`, `TRENDYOL_API_KEY`, `TRENDYOL_API_SECRET`, `TRENDYOL_SHIPMENT_ADDRESS_ID`, `TRENDYOL_RETURN_ADDRESS_ID` (opsiyonel, `create` için; V2'de `TRENDYOL_CARGO_COMPANY_ID` kullanılmıyor). **GitHub Variables (opsiyonel):** `TRENDYOL_STOREFRONT`, `TRENDYOL_BRAND_NAME`.
 

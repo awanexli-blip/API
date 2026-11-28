@@ -28,6 +28,7 @@ import { aiFillAttributes } from "./core/ai-attrs.ts";
 import { syncBuybox } from "./core/buybox.ts";
 import { env, chunk, num, normTitle, normFull, csvCell, arg, MODES, MARKETPLACES, readAll } from "./core/util.ts";
 import { loadXml } from "./core/xml.ts";
+import { isHb, catalogMp, mpLabel } from "./core/mp-family.ts";
 import { retireLegacy } from "./core/retire.ts";
 import { runLifecycle } from "./core/lifecycle.ts";
 import { buildClassifier, type Example } from "./core/classify.ts";
@@ -93,7 +94,9 @@ function noteErrors(summary: any, r: { errors?: string[] }) {
 // Pazaryerine ait satırlar (category_map, product_overrides)
 // Sayfalı (1000 satır sınırı): ürün istisnası / kategori eşlemesi 1000'i geçince fazlası okunmuyordu
 async function mpRows(table: string, key: string): Promise<any[]> {
-  const r = await readAll((a, b) => db.from(table).select("*").eq("marketplace", marketplaceId).order(key).range(a, b));
+  // category_map platform geneli (K 28.11): hepsiburada2 de hepsiburada eşlemesini kullanır; ürün istisnaları mağaza başınadır
+  const tMp = table === "category_map" ? catalogMp(marketplaceId) : marketplaceId;
+  const r = await readAll((a, b) => db.from(table).select("*").eq("marketplace", tMp).order(key).range(a, b));
   if (!r.error) return r.data;
   if (marketplaceId !== "trendyol") throw new Error(`${table} okunamadı. Supabase migration 002 çalıştırıldı mı? (${r.error.message})`);
   mpColumns = false;
@@ -241,7 +244,7 @@ async function main() {
   const ruleCount: Record<string, number> = {};
 
   // Yasaklı kelimeler (Trendyol ret nedenlerinden öğrenilir + elle eklenenler); yeni ürün metinleri gönderimden önce temizlenir
-  const bw = await readAll((a, b) => db.from("banned_words").select("word").eq("marketplace", marketplaceId).order("word").range(a, b));
+  const bw = await readAll((a, b) => db.from("banned_words").select("word").eq("marketplace", catalogMp(marketplaceId)).order("word").range(a, b));
   const banned: string[] = (bw.error ? [] : bw.data).map((r: any) => r.word);
   const clean = (title: string, description: string) => (marketplaceId === "trendyol" ? cleanForMarketplace(title, description, banned) : { title, description });
 
@@ -274,7 +277,7 @@ async function main() {
     for (let last = ""; ; ) {
       // Yalnızca pazaryerinin kabul ettiği ilanlar (canlı/kapalı/onayda): hatalı ilanın tahmini kategorisi örnek olursa yanlış kategori
       // kendini çoğaltıyordu (HB 23.10: futbol topu, kostüm "Yazar/Basım Dili" isteyen kategoriye, 1.175 ürün, hiçbiri onaylı değil)
-      const { data, error } = await db.from("marketplace_listings").select("listing_key, title, category_id, category_name, commission").eq("marketplace", marketplaceId).not("category_id", "is", null).in("status", ["live", "closed", "pending_approval"]).gt("listing_key", last).order("listing_key").limit(1000);
+      const { data, error } = await db.from("marketplace_listings").select("listing_key, title, category_id, category_name, commission").eq("marketplace", catalogMp(marketplaceId)).not("category_id", "is", null).in("status", ["live", "closed", "pending_approval"]).gt("listing_key", last).order("listing_key").limit(1000);
       if (error || !data?.length) break;
       last = (data as any[])[data.length - 1].listing_key;
       for (const l of data as any[]) if (l.title) examples.push({ title: l.title, xmlCategory: l.category_name ?? "", categoryId: String(l.category_id), categoryName: l.category_name ?? "", commission: l.commission ?? undefined, ref: l.listing_key });
@@ -292,7 +295,7 @@ async function main() {
       catch (e: any) { console.error(`kategori ağacı alınamadı (deneme ${t + 1}):`, e.message); leafInfo = "hata: " + String(e.message).slice(0, 300); await new Promise((r) => setTimeout(r, 5000 * (t + 1))); }
     }
     if (!leaves.length) {
-      const saved = await readAll<any>((a, b) => db.from("mp_categories").select("id, name, path").eq("marketplace", marketplaceId).order("id").range(a, b));
+      const saved = await readAll<any>((a, b) => db.from("mp_categories").select("id, name, path").eq("marketplace", catalogMp(marketplaceId)).order("id").range(a, b));
       if (!saved.error && saved.data.length) { leaves = saved.data.map((x: any) => ({ id: String(x.id), name: String(x.name), path: String(x.path ?? x.name).split(" > ") })); leafInfo = `kayıtlı kopya: ${leaves.length}`; }
     } else leafInfo = leaves.length;
     if (leaves.length) { leafMatch = buildLeafMatcher(leaves, new Set(examples.map((e) => e.categoryId))); pathMatch = buildPathMatcher(leaves); }
@@ -304,7 +307,7 @@ async function main() {
   const named = [...catMap.values()].filter((c) => !c.category_name && catNames.has(String(c.category_id)));
   for (const c of named) {
     let u = db.from("category_map").update({ category_name: catNames.get(String(c.category_id)) }).eq("xml_category", c.xml_category);
-    if (mpColumns) u = u.eq("marketplace", marketplaceId);
+    if (mpColumns) u = u.eq("marketplace", catalogMp(marketplaceId));
     if ((await u).error) break;
   }
   const predCount: Record<string, number> = {};
@@ -742,13 +745,13 @@ async function main() {
     for (const f of sentFails) await db.from("marketplace_listings").update({ status: "rejected", last_error: String(f.reason ?? "").slice(0, 500), updated_at: new Date().toISOString() }).eq("marketplace", marketplaceId).eq("listing_key", f.id);
     if (sentFails.length) summary.sendRejected = sentFails.length;
     // Ürün başına inceleme durumu; sonucu çıkmayan gruplar sonraki çalışmalarda yeniden sorulur
-    if (marketplaceId === "hepsiburada") {
+    if (isHb(marketplaceId)) {
       await recordBatches(db, marketplaceId, summary.batchIds).catch(() => {});
       summary.batchCheck.statesApplied = await applyStates(db, marketplaceId, summary.batchCheck.states, summary.batchCheck.done).catch((e: any) => String(e?.message ?? e));
     }
     delete summary.batchCheck.failed; delete summary.batchCheck.states; delete summary.batchCheck.done; // özet şişmesin
   }
-  if (marketplaceId === "hepsiburada" && mode !== "preview") summary.statusRefresh = await refreshBatches(db, mp).catch((e: any) => ({ error: String(e?.message ?? e) }));
+  if (isHb(marketplaceId) && mode !== "preview") summary.statusRefresh = await refreshBatches(db, mp).catch((e: any) => ({ error: String(e?.message ?? e) }));
   summary.batchIds = summary.batchIds.slice(0, 20);
   // Faz 3: ilan tablosu (pazaryerinin gördüğü durum, ürün veritabanına bağlantı)
   if (listings.length) summary.listingsTable = await snapshotListings(db, marketplaceId, listings, calcBy, sentBy).catch((e: any) => ({ error: String(e?.message ?? e) }));
@@ -768,7 +771,7 @@ async function main() {
     const summary: any = await main();
     const status = summary.skippedRun ? "skipped" : summary.failedBatches > 0 || summary.batchCheck?.failedItems > 0 ? "partial" : "ok";
     // Telegram uyarıları (iade, iptal, kargo süresi, senkron sorunu, veritabanı boyutu, günlük özet); önizlemede gönderilmez
-    if (!lite && !listingsOnly && mode !== "preview" && !summary.skippedRun && marketplaceId !== "amazon") summary.alerts = await runAlerts(db, { id: marketplaceId, label: marketplaceId === "trendyol" ? "Trendyol" : "Hepsiburada" }, summary, status).catch((e: any) => ({ error: String(e?.message ?? e).slice(0, 200) }));
+    if (!lite && !listingsOnly && mode !== "preview" && !summary.skippedRun && marketplaceId !== "amazon") summary.alerts = await runAlerts(db, { id: marketplaceId, label: mpLabel(marketplaceId) }, summary, status).catch((e: any) => ({ error: String(e?.message ?? e).slice(0, 200) }));
     await db.from("sync_runs").update({ status, finished_at: new Date().toISOString(), summary }).eq("id", id);
     console.log(JSON.stringify(summary, null, 1));
   } catch (e: any) {

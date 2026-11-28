@@ -465,11 +465,11 @@ export async function POST(req: NextRequest) {
 
 // İade raporlarını (worker/sync.ts ordersPart: app_state returns_report:<mp>, ham talep) satır satır düzleştirir. Satır kimliği: <mp>:<talep>:<satır sırası>
 async function loadReturns(db: any): Promise<{ rows: any[]; at: string | null; marks: Record<string, any> }> {
-  const keys = ["returns_report:trendyol", "returns_report:hepsiburada", "returns_marks"];
+  const keys = ["returns_report:trendyol", "returns_report:hepsiburada", "returns_report:hepsiburada2", "returns_marks"];
   const st = await db.from("app_state").select("key, value").in("key", keys).then((r: any) => r.data ?? [], () => []);
   const of = (k: string) => { try { const v = st.find((x: any) => x.key === k)?.value; return v ? JSON.parse(v) : null; } catch { return null; } };
   const rows: any[] = []; let at: string | null = null;
-  for (const mp of ["trendyol", "hepsiburada"]) {
+  for (const mp of ["trendyol", "hepsiburada", "hepsiburada2"]) {
     const rep = of(`returns_report:${mp}`);
     if (rep?.at && (!at || rep.at > at)) at = rep.at;
     for (const c of rep?.rows ?? []) {

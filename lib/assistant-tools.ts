@@ -3,7 +3,7 @@
 import { admin } from "@/lib/server";
 import { questionStatus, searchTerm, shortReason, trTime, type ToolDef } from "./assistant-core.ts";
 
-const MPS = ["trendyol", "hepsiburada", "amazon"];
+const MPS = ["trendyol", "hepsiburada", "hepsiburada2", "amazon"];
 const mpArg = (v: unknown) => (MPS.includes(String(v)) ? String(v) : null);
 const int = (v: unknown, def: number, max: number) => Math.min(max, Math.max(1, Math.floor(Number(v) || def)));
 const OPEN_ORDER = ["delivered", "cancelled", "returned", "undelivered"];
@@ -56,7 +56,7 @@ async function syncs(a: Record<string, unknown>) {
 async function listings(a: Record<string, unknown>) {
   const db = admin(), only = mpArg(a.pazaryeri);
   const out: Record<string, unknown> = {};
-  for (const mp of only ? [only] : ["trendyol", "hepsiburada"]) {
+  for (const mp of only ? [only] : ["trendyol", "hepsiburada", "hepsiburada2"]) {
     const counts: Record<string, number> = {};
     for (const s of ["live", "error", "rejected", "pending_approval", "queued", "sent", "closed"]) {
       const { count } = await db.from("marketplace_listings").select("listing_key", { count: "exact", head: true }).eq("marketplace", mp).eq("status", s);

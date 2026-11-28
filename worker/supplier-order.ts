@@ -6,6 +6,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { createHash } from "node:crypto";
 import { env, readAll } from "./core/util.ts";
+import { channelName } from "./core/mp-family.ts";
 import { resolveBezosLine, planBezosOrder, type ResolveDeps } from "./core/supplier-bezos.ts";
 
 const arg = (n: string) => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : undefined; };
@@ -56,7 +57,7 @@ for (const o of (orders ?? []) as any[]) {
   if (!o.customer_name) problems.push("alıcı adı yok (silinmiş)");
   const amount = plan.items.reduce((t, i) => t + i.quantity * i.expectedUnitPrice, 0);
   if (Number.isFinite(balance) && amount > balance) problems.push(`bakiye yetersiz (${balance.toFixed(2)} TL < ${amount.toFixed(2)} TL)`);
-  const body = { requestKey: requestKey(o.id, "bezos"), acceptContracts: true, paymentMethod: "wallet", channel: o.marketplace === "hepsiburada" ? "Hepsiburada" : "Trendyol",
+  const body = { requestKey: requestKey(o.id, "bezos"), acceptContracts: true, paymentMethod: "wallet", channel: channelName(o.marketplace),
     carrier: plan.carrier, barcode: o.tracking_no ?? null, customer: "‹alıcı adı›", items: plan.items.map(({ name, ...i }) => i) };
   const ready = plan.ok && !problems.length;
   if (ready && Number.isFinite(balance)) balance -= amount; // aynı turda sıradaki siparişler için kalan bakiye

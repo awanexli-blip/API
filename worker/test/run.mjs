@@ -150,6 +150,22 @@ function run(mode, env = {}, marketplace = "trendyol") {
   };
   const ping = t("ping");
   check("araç ping", ping.code === 0 && /listing erişimi: TAMAM/.test(ping.titles) && /katalog \(mpop\) erişimi: TAMAM/.test(ping.titles), ping.titles);
+  // İkinci HB mağazası (K 28.11): --mp hepsiburada2 ping HB2_* kimliğiyle; kimlik yoksa hiçbir istek yapmadan anlaşılır hata (çıkış 1)
+  {
+    const run2 = (env) => {
+      const dir = mkdtempSync(join(tmpdir(), "hbtool2-"));
+      let code = 0, err = "";
+      try { execFileSync(process.execPath, ["--experimental-strip-types", "--no-warnings", "--import", mock, tool, "--mp", "hepsiburada2", "ping"], { cwd: dir, env, stdio: ["ignore", "ignore", "pipe"] }); } catch (e) { code = 1; err = String(e.stderr ?? ""); }
+      let titles = ""; try { titles = (JSON.parse(readFileSync(join(dir, "hb_tool_output.json"), "utf8")).steps ?? []).map((x) => x.title).join(" | "); } catch { /* çıktı yok */ }
+      return { code, err, titles };
+    };
+    const noHb2 = run2({ ...hbEnv });
+    check("araç --mp hepsiburada2: HB2 kimliği yokken hata (istek yok)", noHb2.code === 1 && /HB2_MERCHANT_ID/.test(noHb2.err) && !noHb2.titles, noHb2);
+    const withHb2 = run2({ ...hbEnv, HB2_MERCHANT_ID: "m-2", HB2_SERVICE_KEY: "svc", HB2_ENV: "" });
+    check("araç --mp hepsiburada2 ping (servis anahtarı)", withHb2.code === 0 && /listing erişimi: TAMAM/.test(withHb2.titles), withHb2);
+    const badMp = (() => { try { execFileSync(process.execPath, ["--experimental-strip-types", "--no-warnings", "--import", mock, tool, "--mp", "trendyol", "ping"], { cwd: mkdtempSync(join(tmpdir(), "hbtool3-")), env: hbEnv, stdio: "ignore" }); return 0; } catch (e) { return e.status; } })();
+    check("araç --mp yalnızca HB mağazaları", badMp === 2, badMp);
+  }
   const cats = t("categories", "kirli");
   check("araç categories", cats.code === 0 && cats.file("hb_categories.csv").includes("18021982") && JSON.stringify(cats.o.steps).includes("Kirli Sepeti"), cats.titles);
   const sug = t("suggest");
@@ -316,7 +332,7 @@ function run(mode, env = {}, marketplace = "trendyol") {
 }
 
 // 10) birim testleri
-for (const f of ["pricing.test.ts", "classify.test.ts", "pricing-rules.test.ts", "jobs.test.ts", "rejections.test.ts", "retire.test.ts", "brand-risk.test.ts", "util.test.ts", "safe-fetch.test.ts", "attr-infer.test.ts", "category-tree.test.ts", "hepsiburada-commission.test.ts", "orders.test.ts", "opportunity.test.ts", "gemini.test.ts", "desc-check.test.ts", "research.test.ts", "sale-price.test.ts", "content-diff.test.ts", "deps.test.ts", "trendyol-cargo.test.ts", "holds.test.ts", "brand-pick.test.ts", "compat.test.ts", "stars.test.ts", "lifecycle.test.ts", "invoice-info.test.ts", "supplier-resolve.test.ts", "fee-category.test.ts", "img-host.test.ts", "contradictions.test.ts", "attr-consensus.test.ts", "import-chunk.test.ts", "ty-safe.test.ts", "pazarama.test.ts"]) {
+for (const f of ["pricing.test.ts", "classify.test.ts", "pricing-rules.test.ts", "jobs.test.ts", "rejections.test.ts", "retire.test.ts", "brand-risk.test.ts", "util.test.ts", "safe-fetch.test.ts", "attr-infer.test.ts", "category-tree.test.ts", "hepsiburada-commission.test.ts", "orders.test.ts", "opportunity.test.ts", "gemini.test.ts", "desc-check.test.ts", "research.test.ts", "sale-price.test.ts", "content-diff.test.ts", "deps.test.ts", "trendyol-cargo.test.ts", "holds.test.ts", "brand-pick.test.ts", "compat.test.ts", "stars.test.ts", "lifecycle.test.ts", "invoice-info.test.ts", "supplier-resolve.test.ts", "fee-category.test.ts", "img-host.test.ts", "contradictions.test.ts", "attr-consensus.test.ts", "import-chunk.test.ts", "ty-safe.test.ts", "pazarama.test.ts", "mp-family.test.ts"]) {
   try { execFileSync(process.execPath, ["--experimental-strip-types", "--no-warnings", join(here, f)], { stdio: "inherit" }); }
   catch { fails++; }
 }

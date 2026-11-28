@@ -12,7 +12,7 @@ WorkingDirectory=/opt/trentakip
 EnvironmentFile=/etc/trentakip/env
 EnvironmentFile=/etc/trentakip/keys.env
 Environment=TRIGGER=schedule ACTOR=sunucu-siparis SYNC_PART=orders
-ExecStart=/bin/sh -c 'export SUPABASE_URL=$VPS_SUPABASE_URL SUPABASE_SERVICE_ROLE_KEY=$VPS_SERVICE_ROLE_KEY; node --experimental-strip-types worker/sync.ts auto trendyol; a=$?; node --experimental-strip-types worker/sync.ts auto hepsiburada; b=$?; [ $a -eq 0 ] && [ $b -eq 0 ]'
+ExecStart=/bin/sh -c 'export SUPABASE_URL=$VPS_SUPABASE_URL SUPABASE_SERVICE_ROLE_KEY=$VPS_SERVICE_ROLE_KEY; node --experimental-strip-types worker/sync.ts auto trendyol; a=$?; node --experimental-strip-types worker/sync.ts auto hepsiburada; b=$?; node --experimental-strip-types worker/sync.ts auto hepsiburada2; c=$?; [ $a -eq 0 ] && [ $b -eq 0 ] && [ $c -eq 0 ]'
 TimeoutStartSec=20min
 Nice=5
 NoNewPrivileges=true

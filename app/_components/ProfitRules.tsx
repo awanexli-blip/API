@@ -5,6 +5,7 @@ import { bandsFrom, calcPrice, defaultConfig, type PricingConfig } from "@/worke
 import { applyRules, describeCond, rulesFor, type PricingRule } from "@/worker/pricing-rules";
 import { tl, type Props, type Row } from "./shared";
 import { confirmDialog } from "./confirm-dialog";
+import { mpLabel } from "@/worker/core/mp-family";
 
 type Draft = { id?: string; marketplace: string; name: string; position: number; enabled: boolean; cost_min: string; cost_max: string; supplier: string; category: string; brand: string; stock_max: string; target: string; minNet: string; add: string; nMin: string; nMax: string };
 const s = (v: unknown) => (v == null ? "" : String(v));
@@ -22,7 +23,7 @@ export default function ProfitRules({ api, notify, marketplace }: Props) {
   const [settings, setSettings] = useState<Row | null>(null);
   const [sample, setSample] = useState<Row[] | null>(null);
   const [d, setD] = useState<Draft | null>(null);
-  const label = marketplace === "hepsiburada" ? "Hepsiburada" : "Trendyol";
+  const label = mpLabel(marketplace);
 
   const load = useCallback(async () => {
     try {

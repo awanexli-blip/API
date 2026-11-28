@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { createClient } from "@supabase/supabase-js";
 import { calcPrice, cfgFromSettings } from "./pricing.ts";
 import { readAll, isOwnListing } from "./core/util.ts";
+import { isHb } from "./core/mp-family.ts";
 
 const mp = process.argv[2] && !process.argv[2].startsWith("--") ? process.argv[2] : "trendyol";
 const set = Object.fromEntries(String(process.argv[process.argv.indexOf("--set") + 1] ?? "").split(",").filter((x) => x.includes("=")).map((x) => { const [k, v] = x.split("="); const t = v.trim(); return [k.trim(), t === "" || t === "null" ? null : Number.isFinite(Number(t)) ? Number(t) : t]; }));
@@ -14,7 +15,7 @@ const { data: ms } = await db.from("marketplace_settings").select("*").eq("marke
 const base = { ...s, ...Object.fromEntries(Object.entries(ms ?? {}).filter(([, v]) => v != null)) };
 const cur = cfgFromSettings(base), nxtS = { ...base, ...set }, nxt = cfgFromSettings(nxtS);
 // Desi tarifeli pazaryeri (Hepsiburada): kargo ürün desisine ve firmaya göre (worker/data/hepsiburada/cargo.json, KDV hariç; sync.ts ile aynı)
-const tariff = mp === "hepsiburada" ? JSON.parse(readFileSync(new URL("./data/hepsiburada/cargo.json", import.meta.url), "utf8")) as { carriers: string[]; byDesi: Record<string, number[]> } : null;
+const tariff = isHb(mp) ? JSON.parse(readFileSync(new URL("./data/hepsiburada/cargo.json", import.meta.url), "utf8")) as { carriers: string[]; byDesi: Record<string, number[]> } : null;
 const shipFor = (st: any, desi: number) => {
   if (!tariff || st.shipping_mode !== "desi") return null;
   const ci = Math.max(0, tariff.carriers.findIndex((c) => c.toLocaleLowerCase("tr") === String(st.cargo_carrier ?? "hepsiJET").toLocaleLowerCase("tr")));

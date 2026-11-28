@@ -12,6 +12,7 @@ import { calcPrice } from "@/worker/pricing";
 import { applyRules, rulesFor, type PricingRule } from "@/worker/pricing-rules";
 import { cfgFromSettings } from "./pricing-config";
 import { confirmDialog } from "./confirm-dialog";
+import { isHb, mpLabel } from "@/worker/core/mp-family";
 
 type Role = "viewer" | "editor" | "admin";
 const STATUS_TR: Record<string, string> = { draft: "Taslak", active: "Aktif", archived: "Arşiv" };
@@ -37,7 +38,7 @@ type Form = {
   id?: string; sku: string; title: string; description: string; brand: string; category: string;
   vat_rate: string; desi: string; cost_price: string; currency: string; status: string; attrs: string; images: string[]; variants: VariantForm[]; source?: string;
 };
-type Options = { brands: string[]; defaultBrand: string; sources?: { id: string; label: string }[]; categories: { name: string; markets: string[]; names: Record<string, string> }[] };
+type Options = { brands: string[]; defaultBrand: string; storesOpen?: Record<string, boolean>; sources?: { id: string; label: string }[]; categories: { name: string; markets: string[]; names: Record<string, string> }[] };
 const emptyVariant = (): VariantForm => ({ sku: "", barcode: "", attrs: "", stock: "", cost_price: "", images: [] });
 // Varyantın rengi ("Renk: Siyah, Beden: 42" -> "Siyah"); renk görselleri bu değere göre gruplanır
 const colorOf = (attrs: string) => Object.entries(toMap(attrs)).find(([k]) => /renk|colou?r/i.test(k))?.[1] ?? "";
@@ -105,29 +106,29 @@ export default function Products({ api, notify }: { api: Api; notify: Notify }) 
 }
 
 // "Trendyol'a gönder": kuyruğa al; yönetici isterse senkronu hemen başlat
-async function sendToMarketplace(api: Api, notify: Notify, ids: string[], isAdmin: boolean, marketplace: "trendyol" | "amazon" | "hepsiburada" = "trendyol") {
-  const label = { amazon: "Amazon", trendyol: "Trendyol", hepsiburada: "Hepsiburada" }[marketplace];
-  const now = isAdmin && (await confirmDialog(`${ids.length} ürün ${label}${marketplace === "hepsiburada" ? "'ya" : "'a"} gönderilsin mi?\n\nHemen gönder: senkron hemen başlasın (birkaç dakika).\nSıraya al: bir sonraki otomatik senkronda gönderilsin.`, { ok: "Hemen gönder", cancel: "Sıraya al" }));
+async function sendToMarketplace(api: Api, notify: Notify, ids: string[], isAdmin: boolean, marketplace: "trendyol" | "amazon" | "hepsiburada" | "hepsiburada2" = "trendyol") {
+  const label = marketplace === "amazon" ? "Amazon" : mpLabel(marketplace);
+  const now = isAdmin && (await confirmDialog(`${ids.length} ürün ${label}${isHb(marketplace) ? "'ya" : "'a"} gönderilsin mi?\n\nHemen gönder: senkron hemen başlasın (birkaç dakika).\nSıraya al: bir sonraki otomatik senkronda gönderilsin.`, { ok: "Hemen gönder", cancel: "Sıraya al" }));
   try {
     const r = await api("/api/listings/send", { method: "POST", body: JSON.stringify({ product_ids: ids, marketplace, now }) });
     const extra = r.problems?.length ? ` Atlananlar: ${r.problems.slice(0, 3).join("; ")}${r.problems.length > 3 ? " ..." : ""}` : "";
-    const upd = r.updates ? ` ${r.updates} ürün zaten yayında: değiştirdiğin başlık/açıklama/görsel güncellenecek, fiyat ve stok senkronla gider${marketplace === "hepsiburada" ? " (Hepsiburada'da içerik güncellemesi yok, yalnızca fiyat/stok)" : ""}.` : "";
-    notify("good", `${r.products} ürün (${r.queued} yeni varyant) ${label}${marketplace === "hepsiburada" ? "'ya" : "'a"} gönderilmek üzere sıraya alındı${r.duplicate ? " (zaten sıradaydı)" : ""}. ${r.started ? "Senkron başlatıldı, sonuç birkaç dakika içinde ürün detayında görünür." : r.startError ? `Senkron başlatılamadı (${r.startError}); bir sonraki otomatik senkronda gönderilecek.` : "Bir sonraki senkronda gönderilecek."}${upd}${extra}`);
+    const upd = r.updates ? ` ${r.updates} ürün zaten yayında: değiştirdiğin başlık/açıklama/görsel güncellenecek, fiyat ve stok senkronla gider${isHb(marketplace) ? " (Hepsiburada'da içerik güncellemesi yok, yalnızca fiyat/stok)" : ""}.` : "";
+    notify("good", `${r.products} ürün (${r.queued} yeni varyant) ${label}${isHb(marketplace) ? "'ya" : "'a"} gönderilmek üzere sıraya alındı${r.duplicate ? " (zaten sıradaydı)" : ""}. ${r.started ? "Senkron başlatıldı, sonuç birkaç dakika içinde ürün detayında görünür." : r.startError ? `Senkron başlatılamadı (${r.startError}); bir sonraki otomatik senkronda gönderilecek.` : "Bir sonraki senkronda gönderilecek."}${upd}${extra}`);
     return true;
   } catch (e: any) { notify("err", e.message); return false; }
 }
 
 // Tek tık: Trendyol + Hepsiburada. Tek onay; ikisi ayrı kuyruk işi (biri hata verirse diğeri yine gönderilir)
-type MpTarget = "trendyol" | "hepsiburada";
+type MpTarget = "trendyol" | "hepsiburada" | "hepsiburada2";
 async function sendToMarketplaces(api: Api, notify: Notify, ids: string[], isAdmin: boolean, targets: MpTarget[] = ["trendyol", "hepsiburada"]) {
-  const now = isAdmin && (await confirmDialog(`${ids.length} ürün ${targets.map((m) => (m === "trendyol" ? "Trendyol" : "Hepsiburada")).join(" ve ")}'a gönderilsin mi?\n\nHemen gönder: senkron hemen başlasın (birkaç dakika).\nSıraya al: bir sonraki otomatik senkronda gönderilsin.`, { ok: "Hemen gönder", cancel: "Sıraya al" }));
+  const now = isAdmin && (await confirmDialog(`${ids.length} ürün ${targets.map((m) => mpLabel(m)).join(" ve ")}'a gönderilsin mi?\n\nHemen gönder: senkron hemen başlasın (birkaç dakika).\nSıraya al: bir sonraki otomatik senkronda gönderilsin.`, { ok: "Hemen gönder", cancel: "Sıraya al" }));
   const out: string[] = [];
   let ok = false;
-  for (const [mp, label] of ([["trendyol", "Trendyol"], ["hepsiburada", "Hepsiburada"]] as const).filter(([m]) => targets.includes(m))) {
+  for (const [mp, label] of ([["trendyol", "Trendyol"], ["hepsiburada", mpLabel("hepsiburada")], ["hepsiburada2", mpLabel("hepsiburada2")]] as const).filter(([m]) => targets.includes(m))) {
     try {
       const r = await api("/api/listings/send", { method: "POST", body: JSON.stringify({ product_ids: ids, marketplace: mp, now }) });
       ok = true;
-      out.push(`${label}: ${r.queued} yeni varyant sırada${r.updates ? `, ${r.updates} yayındaki ürün güncellenecek${mp === "hepsiburada" ? " (yalnızca fiyat/stok)" : ""}` : ""}${r.duplicate ? " (zaten sıradaydı)" : ""}${r.started ? ", senkron başladı" : r.startError ? ` (senkron başlatılamadı: ${r.startError})` : ""}${r.problems?.length ? ` · atlanan: ${r.problems.slice(0, 2).join("; ")}` : ""}`);
+      out.push(`${label}: ${r.queued} yeni varyant sırada${r.updates ? `, ${r.updates} yayındaki ürün güncellenecek${isHb(mp) ? " (yalnızca fiyat/stok)" : ""}` : ""}${r.duplicate ? " (zaten sıradaydı)" : ""}${r.started ? ", senkron başladı" : r.startError ? ` (senkron başlatılamadı: ${r.startError})` : ""}${r.problems?.length ? ` · atlanan: ${r.problems.slice(0, 2).join("; ")}` : ""}`);
     } catch (e: any) { out.push(`${label}: ${e.message}`); }
   }
   notify(ok ? "good" : "err", `${out.join(" · ")}. Sonuç birkaç dakika içinde ürün detayındaki "Pazaryerlerinde" bölümünde görünür.`);
@@ -135,7 +136,7 @@ async function sendToMarketplaces(api: Api, notify: Notify, ids: string[], isAdm
 }
 
 // Vitrin: mağaza sayfası gibi büyük görsel ve fiyat. Fiyat = Trendyol ilanındaki fiyat; ilan yoksa ayarlar + akıllı kârla tahmini satış fiyatı.
-const MP_TR: Record<string, string> = { trendyol: "Trendyol", hepsiburada: "Hepsiburada", amazon: "Amazon" };
+const MP_TR: Record<string, string> = { trendyol: "Trendyol", hepsiburada: "Hepsiburada ÖzSaray", hepsiburada2: "Hepsiburada Mardoni", amazon: "Amazon" };
 function Gallery({ rows, canEdit, isAdmin, sel, toggle, onOpen, srcLabel, pricing }: {
   rows: Row[]; canEdit: boolean; isAdmin: boolean; sel: Set<string>; toggle: (id: string) => void; onOpen: (id?: string) => void; srcLabel: (s: string) => string; pricing: { s: Row; rules: PricingRule[] } | null;
 }) {
@@ -275,7 +276,8 @@ function List({ api, notify, canEdit, onOpen, opts, isAdmin }: { api: Api; notif
           <button className="btn primary" onClick={async () => { if (await sendToMarketplaces(api, notify, [...sel], isAdmin)) setSel(new Set()); }}><Icon name="store" size={16} />Trendyol + Hepsiburada'ya gönder</button>
           <button className="btn" onClick={async () => { if (await sendToMarketplace(api, notify, [...sel], isAdmin)) setSel(new Set()); }}><Icon name="store" size={16} />Trendyol'a gönder</button>
           <button className="btn" onClick={async () => { if (await sendToMarketplace(api, notify, [...sel], isAdmin, "amazon")) setSel(new Set()); }}><Icon name="store" size={16} />Amazon'a gönder</button>
-          <button className="btn" onClick={async () => { if (await sendToMarketplace(api, notify, [...sel], isAdmin, "hepsiburada")) setSel(new Set()); }}><Icon name="store" size={16} />Hepsiburada'ya gönder</button>
+          <button className="btn" onClick={async () => { if (await sendToMarketplace(api, notify, [...sel], isAdmin, "hepsiburada")) setSel(new Set()); }}><Icon name="store" size={16} />Hepsiburada ÖzSaray'a gönder</button>
+          <button className="btn" disabled={opts.storesOpen?.hepsiburada2 !== true} title={opts.storesOpen?.hepsiburada2 === true ? "Bir ürün tek Hepsiburada mağazasında olur: ÖzSaray'da ilanı olanlar Mardoni'ye gönderilmez" : "Hepsiburada Mardoni henüz açılmadı (kimlik bilgisi/aktivasyon bekliyor)"} onClick={async () => { if (await sendToMarketplace(api, notify, [...sel], isAdmin, "hepsiburada2")) setSel(new Set()); }}><Icon name="store" size={16} />Hepsiburada Mardoni'ye gönder{opts.storesOpen?.hepsiburada2 === true ? "" : " (kapalı)"}</button>
           <button className="btn" onClick={() => setBulk({ kind: "brand", value: opts.defaultBrand })}>Marka değiştir</button>
           <button className="btn" onClick={() => setBulk({ kind: "category", value: "" })}>Kategori değiştir</button>
           <button className="btn ghost" onClick={() => setSel(new Set())}>Seçimi kaldır</button>
@@ -388,14 +390,14 @@ function Editor({ api, notify, role, initial, opts, onClose, onNew, onCopy }: {
   // Gönderilecek pazaryerleri: zorunlu alanları tam olanlar (eksik olan atlanır, nedeni söylenir)
   // Eksikler: temel alanlar (readiness) + kategorinin zorunlu özellikleri (MarketplaceFields)
   const missingFor = (m: MpTarget) => [
-    ...(ready.find((r) => r.id === m)?.checks.filter((c) => !c.ok && !c.warn).map((c) => c.text) ?? []),
-    ...(mpStatus?.missing[m] ?? []).filter((x) => x !== "kategori"),
+    ...(ready.find((r) => r.id === (m === "hepsiburada2" ? "hepsiburada" : m))?.checks.filter((c) => !c.ok && !c.warn).map((c) => c.text) ?? []),
+    ...(mpStatus?.missing[m === "hepsiburada2" ? "hepsiburada" : m] ?? []).filter((x) => x !== "kategori"),
   ];
   function sendTargets(): MpTarget[] | null {
     const all = targets;
     if (!all.length) { notify("err", "Önce gönderilecek pazaryerini işaretle."); return null; }
     if (mpStatus?.loading) { notify("err", "Pazaryeri özellikleri yükleniyor, birkaç saniye sonra tekrar dene."); return null; }
-    const name = (m: MpTarget) => (m === "trendyol" ? "Trendyol" : "Hepsiburada");
+    const name = (m: MpTarget) => mpLabel(m);
     const ok = all.filter((m) => !missingFor(m).length);
     const bad = all.filter((m) => missingFor(m).length).map((m) => `${name(m)}: ${missingFor(m).join(", ")}`);
     // Seçilen pazaryerinde eksik varsa gönderilmez: sessizce biri atlanmaz
@@ -688,7 +690,7 @@ Kaydetme: hiçbir şey kaydedilmesin.`, { ok: "Mevcut ürünü güncelle", cance
           <thead><tr><th>Pazaryeri</th><th>İlan (barkod)</th><th>Durum</th><th className="n">Fiyat</th><th className="n">Stok</th><th>Son görülme</th></tr></thead>
           <tbody>{listings.map((l) => (
             <tr key={l.marketplace + l.listing_key}>
-              <td data-label="Pazaryeri">{l.marketplace === "trendyol" ? "Trendyol" : l.marketplace === "hepsiburada" ? "Hepsiburada" : l.marketplace}</td>
+              <td data-label="Pazaryeri">{l.marketplace === "trendyol" ? "Trendyol" : mpLabel(l.marketplace)}</td>
               <td data-label="İlan" style={{ fontSize: 13 }}>{l.listing_key}{l.category_name ? <><br /><span className="muted" style={{ fontSize: 12 }}>{l.category_name}</span></> : null}</td>
               <td data-label="Durum"><span className={`pill ${LISTING_PILL[l.status] ?? ""}`}>{LISTING_TR[l.status] ?? l.status}</span>{l.last_error ? <><br /><span style={{ color: "var(--bad)", fontSize: 12 }}>{String(l.last_error).slice(0, 200)}</span></> : null}</td>
               <td data-label="Fiyat" className="n">{l.price != null ? tl(Number(l.price)) : "-"}</td>
@@ -757,7 +759,8 @@ Kaydetme: hiçbir şey kaydedilmesin.`, { ok: "Mevcut ürünü güncelle", cance
           {isNew && <button className="btn" disabled={busy || uploading > 0} onClick={() => save("new")}>Kaydet ve yeni ekle</button>}
           {f.status === "active" && <>
             <label className="check"><input type="checkbox" checked={targets.includes("trendyol")} onChange={(e) => setTargets((t) => (e.target.checked ? [...t, "trendyol"] : t.filter((x) => x !== "trendyol")))} />Trendyol</label>
-            <label className="check"><input type="checkbox" checked={targets.includes("hepsiburada")} onChange={(e) => setTargets((t) => (e.target.checked ? [...t, "hepsiburada"] : t.filter((x) => x !== "hepsiburada")))} />Hepsiburada</label>
+            <label className="check"><input type="checkbox" checked={targets.includes("hepsiburada")} onChange={(e) => setTargets((t) => (e.target.checked ? [...t, "hepsiburada"] : t.filter((x) => x !== "hepsiburada")))} />Hepsiburada ÖzSaray</label>
+            <label className="check" title={opts.storesOpen?.hepsiburada2 === true ? "Bir ürün tek Hepsiburada mağazasında olur" : "Hepsiburada Mardoni henüz açılmadı (kimlik bilgisi/aktivasyon bekliyor)"}><input type="checkbox" disabled={opts.storesOpen?.hepsiburada2 !== true} checked={targets.includes("hepsiburada2")} onChange={(e) => setTargets((t) => (e.target.checked ? [...t, "hepsiburada2"] : t.filter((x) => x !== "hepsiburada2")))} />Hepsiburada Mardoni{opts.storesOpen?.hepsiburada2 === true ? "" : " (kapalı)"}</label>
             <button className="btn primary" disabled={busy || uploading > 0 || !targets.length} onClick={() => save("send")}><Icon name="store" size={16} />{isNew || dirty ? "Kaydet ve " : ""}Seçilenlere gönder</button>
           </>}
           {!isNew && f.status === "active" && <button className="btn" onClick={async () => { if (await sendToMarketplace(api, notify, [f.id!], role === "admin", "amazon")) { api(`/api/products/${f.id}?listings=1`).then(setListings).catch(() => {}); setMatchKey((k) => k + 1); } }}><Icon name="store" size={16} />Amazon'a gönder</button>}

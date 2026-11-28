@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { admin, guard, unauthorized, bad, mpOf, mpSelect } from "@/lib/server";
+import { catalogMp, hbSibling } from "@/worker/core/mp-family";
 
 export const dynamic = "force-dynamic";
 
@@ -7,7 +8,7 @@ export async function GET(req: NextRequest) {
   if (!(await guard(req))) return unauthorized();
   const mp = mpOf(req);
   if (!mp) return bad("Geçersiz pazaryeri");
-  const [m, u] = await Promise.all([mpSelect("category_map", mp, "xml_category"), mpSelect("unmapped_categories", mp, "product_count", false)]);
+  const [m, u] = await Promise.all([mpSelect("category_map", catalogMp(mp), "xml_category"), mpSelect("unmapped_categories", mp, "product_count", false)]);
   if (m.error) return bad(m.error);
   return NextResponse.json({ mapped: m.data, unmapped: u.data ?? [] });
 }
@@ -34,13 +35,13 @@ export async function PUT(req: NextRequest) {
   if (!rows.length) return bad("Kaydedilecek geçerli kayıt yok");
 
   const db = admin();
-  let { error } = await db.from("category_map").upsert(rows.map((r) => ({ ...r, marketplace: mp })));
+  let { error } = await db.from("category_map").upsert(rows.map((r) => ({ ...r, marketplace: catalogMp(mp) })));
   if (error && /category_name/.test(error.message)) // migration 004 öncesi
-    ({ error } = await db.from("category_map").upsert(rows.map(({ category_name, ...r }) => ({ ...r, marketplace: mp }))));
+    ({ error } = await db.from("category_map").upsert(rows.map(({ category_name, ...r }) => ({ ...r, marketplace: catalogMp(mp) }))));
   if (error && mp === "trendyol") ({ error } = await db.from("category_map").upsert(rows.map(({ category_name, ...r }) => r))); // migration 002 öncesi
   if (error) return bad(error.message);
   const names = rows.map((r) => r.xml_category);
-  const del = await db.from("unmapped_categories").delete().in("xml_category", names).eq("marketplace", mp);
+  const del = await db.from("unmapped_categories").delete().in("xml_category", names).in("marketplace", [mp, ...(hbSibling(mp) ? [hbSibling(mp)!] : [])]);
   if (del.error && mp === "trendyol") await db.from("unmapped_categories").delete().in("xml_category", names);
   return NextResponse.json({ ok: true, saved: rows.length, skipped });
 }
@@ -71,7 +72,7 @@ export async function DELETE(req: NextRequest) {
   const mp = mpOf(req);
   const xml_category = req.nextUrl.searchParams.get("xml_category");
   if (!xml_category || !mp) return bad("xml_category gerekli");
-  let { error } = await admin().from("category_map").delete().eq("xml_category", xml_category).eq("marketplace", mp);
+  let { error } = await admin().from("category_map").delete().eq("xml_category", xml_category).eq("marketplace", catalogMp(mp));
   if (error && mp === "trendyol") ({ error } = await admin().from("category_map").delete().eq("xml_category", xml_category));
   if (error) return bad(error.message);
   return NextResponse.json({ ok: true });

@@ -19,6 +19,8 @@ const MAP: Record<string, Record<string, OrderStatus>> = {
   },
 };
 
+MAP.hepsiburada2 = MAP.hepsiburada; // ikinci HB mağazası (K 28.11): aynı OMS durumları
+
 export function mapOrderStatus(marketplace: string, raw: string): { status: OrderStatus; attention?: string } {
   const k = String(raw ?? "").replace(/[\s_-]/g, "").toLowerCase();
   const s = MAP[marketplace]?.[k];

@@ -10,6 +10,7 @@ import { jpgUrl } from "../core/img-proxy.ts";
 import { hostImage, publicOk, IMG_DIR } from "../core/img-host.ts";
 import { access, constants as fsc } from "node:fs/promises";
 import { noteMissing } from "../core/attr-options.ts";
+import { hbEnvPrefix, hbSibling, mpLabel } from "../core/mp-family.ts";
 
 // Garanti (K, 22.10): yalnızca elektrikli/elektronik ürünlerde 24 ay (ithalatçı garantili, faturalı); diğerlerinde 0
 const ELECTRONIC = /elektron|elektrik|şarj|pilli|usb|bluetooth|kulaklık|hoparlör|\bled\b|makine|makinası|cihaz|akıllı saat|powerbank|adaptör|lamba|vantilatör|\bfan\b|ısıtıcı|kamera|mikrofon|tıraş|epilatör|süpürge|terazi|tartı|baskül|radyo|drone|konsol|projeksiyon|kettle|blender|kompresör|watt|\d+\s?w\b|\d+\s?v\b|\d+\s?mah\b/i;
@@ -50,18 +51,37 @@ async function hostForHb(list: NewProduct[]): Promise<Map<string, string> | null
 }
 
 // Bağlantı (adaptör ve test aracı ortak kullanır)
-export function hbClient() {
-  const MERCHANT = env("HB_MERCHANT_ID");
-  const USER = env("HB_USERNAME");
-  const PASS = env("HB_PASSWORD");
-  const prod = process.env.HB_ENV === "prod";
+// K 28.11: ikinci mağaza (hepsiburada2) HB2_* önekli ortam değişkenleriyle. Kimlik iki biçimde verilebilir:
+//  (a) HB2_MERCHANT_ID + HB2_SERVICE_KEY (servis anahtarı): Basic auth = mağaza ID : servis anahtarı
+//  (b) HB2_MERCHANT_ID + HB2_USERNAME + HB2_PASSWORD (eski biçim, hepsiburada ile aynı)
+// User-Agent: HB2_USER_AGENT, yoksa HB2_USERNAME, yoksa "<mağaza ID> - SelfIntegration". Ortam: HB2_ENV (yoksa HB_ENV; boş = SIT, prod = canlı).
+export type HbClientOpts = { id?: string };
+export const hbCreds = (id = "hepsiburada") => {
+  const P = hbEnvPrefix(id);
+  const e = (k: string) => process.env[`${P}_${k}`] ?? "";
+  const merchant = e("MERCHANT_ID");
+  const serviceKey = e("SERVICE_KEY");
+  return { prefix: P, merchant, serviceKey, user: serviceKey ? merchant : e("USERNAME"), pass: serviceKey || e("PASSWORD"), ua: e("USER_AGENT") || e("USERNAME") || (merchant ? `${merchant} - SelfIntegration` : ""), prod: (P === "HB2" ? process.env.HB2_ENV ?? process.env.HB_ENV : process.env.HB_ENV) === "prod", storeName: e("STORE_NAME").trim() };
+};
+/** Kimlik tam mı (panel/araçlar için; sır döndürmez) */
+export const hbConfigured = (id = "hepsiburada") => { const c = hbCreds(id); return !!(c.merchant && c.user && c.pass); };
+export function hbClient(opts: HbClientOpts = {}) {
+  const id = opts.id ?? "hepsiburada";
+  const cr = hbCreds(id);
+  const P = cr.prefix;
+  const need = (v: string, k: string) => { if (!v) throw new Error(`Eksik ortam değişkeni: ${P}_${k}`); return v; };
+  const MERCHANT = need(cr.merchant, "MERCHANT_ID");
+  if (!cr.serviceKey) { need(cr.user, "USERNAME"); need(cr.pass, "PASSWORD"); }
+  const USER = cr.user;
+  const PASS = cr.pass;
+  const prod = cr.prod;
   const sit = prod ? "" : "-sit";
   const MPOP = `https://mpop${sit}.hepsiburada.com`;
   const LISTING = `https://listing-external${sit}.hepsiburada.com`;
   const OMS = `https://oms-external${sit}.hepsiburada.com`;
   const HEADERS: Record<string, string> = {
     Authorization: "Basic " + Buffer.from(`${USER}:${PASS}`).toString("base64"),
-    "User-Agent": process.env.HB_USER_AGENT || USER,
+    "User-Agent": cr.ua || USER,
     Accept: "application/json",
   };
   async function hb(url: string, init?: RequestInit) {
@@ -201,16 +221,17 @@ export async function hbCategoryLeaves(c: ReturnType<typeof hbClient>) {
   return out;
 }
 
-export function createHepsiburada(): Marketplace {
-  const client = hbClient();
+export function createHepsiburada(opts: { id?: string; label?: string } = {}): Marketplace {
+  const mpId = opts.id ?? "hepsiburada";
+  const client = hbClient({ id: mpId });
   const { MERCHANT, prod, MPOP, LISTING, hb, trackingId } = client;
 
   const items: any[] = [];
   let imgCheck: string | null = null;
 
   return {
-    id: "hepsiburada",
-    label: "Hepsiburada",
+    id: mpId,
+    label: opts.label ?? mpLabel(mpId) ?? "Hepsiburada",
     pushOnlyChanged: true,
 
     // Mağazadaki listing\'ler (satıcı stok kodu = merchantSku)
@@ -223,6 +244,8 @@ export function createHepsiburada(): Marketplace {
         for (let t = 1; ; t++) {
           try { r = await hb(`${LISTING}/listings/merchantid/${MERCHANT}?offset=${offset}&limit=${limit}`); break; }
           catch (e: any) {
+            // Yeni mağaza (hepsiburada2): henüz ilan yok -> 404 ListingNotFoundException boş liste sayılır (hata değil)
+            if (/ 404 /.test(String(e?.message ?? e)) && /ListingNotFound/i.test(String(e?.message ?? e))) { r = { listings: [], totalCount: 0 }; break; }
             if (t >= 5 || !/ (429|5\d\d) |fetch failed|timeout|ECONNRESET/i.test(String(e?.message ?? e))) throw e;
             await sleep(5000 * t);
           }

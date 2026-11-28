@@ -7,7 +7,7 @@ import { tl, when, type Api, type Notify, type Row } from "./shared";
 // Satış raporu (Faz 6 F9): dönem seçimi, önceki eşit dönemle karşılaştırma, kâr dökümü (gelir -> komisyon -> kargo -> sabit gider ->
 // maliyet -> KDV -> iade -> net), zaman grafiği, pazaryeri / ürün / iade tabloları, CSV. Veri: /api/sales-report (sales_report RPC).
 const PERIODS: [string, string][] = [["today", "Bugün"], ["yesterday", "Dün"], ["7", "7 gün"], ["30", "30 gün"], ["month", "Bu ay"], ["lastmonth", "Geçen ay"], ["90", "3 ay"], ["365", "1 yıl"], ["custom", "Özel"]];
-const MP: Record<string, string> = { trendyol: "Trendyol", hepsiburada: "Hepsiburada", amazon: "Amazon" };
+const MP: Record<string, string> = { trendyol: "Trendyol", hepsiburada: "Hepsiburada ÖzSaray", hepsiburada2: "Hepsiburada Mardoni", amazon: "Amazon" };
 const ST: Record<string, string> = { new: "Yeni", ready: "Hazırlanıyor", sent_to_supplier: "Tedarikçide", shipped: "Kargoda", delivered: "Teslim", cancelled: "İptal", returned: "İade", problem: "Sorunlu" };
 const n = (v: unknown) => Number(v ?? 0) || 0;
 const pct = (a: number, b: number) => (b > 0 ? (a / b) * 100 : null);

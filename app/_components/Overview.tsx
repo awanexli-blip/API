@@ -38,6 +38,11 @@ export default function Overview({ api, notify, marketplace }: Props) {
   useEffect(() => { if (sErr) checkHealth(); }, [sErr, checkHealth]);
 
   // 1 saatten eski "running" kayıtlar yarıda kalmış sayılır
+  // Kapalı pazaryeri (ör. Hepsiburada Mardoni kimlik/aktivasyon bekliyor): düğmeler devre dışı, nedeni yazılı (CLAUDE.md kural 4)
+  const closed = marketplace !== "trendyol" && !!s && s.enabled === false;
+  const closedWhy = marketplace === "hepsiburada2"
+    ? "Hepsiburada Mardoni henüz açılmadı: sunucuda HB2_* kimlik bilgileri tanımlanıp Fiyat ayarları sekmesinden \"Bu pazaryeri aktif\" işaretlenince çalışır."
+    : "Bu pazaryeri kapalı: Fiyat ayarları sekmesinden \"Bu pazaryeri aktif\" işaretlenince çalışır.";
   const running = runs.some((r) => r.status === "running" && Date.now() - new Date(r.started_at).getTime() < 3600_000);
   useEffect(() => {
     if (!running && !watchUntil) return;
@@ -92,12 +97,13 @@ export default function Overview({ api, notify, marketplace }: Props) {
 
   return (
     <>
+      {closed && <div className="msg err" role="status">{closedWhy}</div>}
       {s && (
         <div className="card" style={s.sales_paused ? { borderColor: "var(--bad)" } : undefined}>
           <h2>Satış durumu</h2>
           <div className="row">
             <span className={`pill ${s.sales_paused ? "error" : "ok"}`}>{s.sales_paused ? "Satış durduruldu: bütün stoklar 0" : "Satışta"}</span>
-            <button className={`btn ${s.sales_paused ? "primary" : "danger"}`} onClick={toggleSales} disabled={toggling}>{s.sales_paused ? "Satışı aç" : "Satışı durdur"}</button>
+            <button className={`btn ${s.sales_paused ? "primary" : "danger"}`} onClick={toggleSales} disabled={toggling || closed} title={closed ? closedWhy : undefined}>{s.sales_paused ? "Satışı aç" : "Satışı durdur"}</button>
           </div>
           <small className="muted">Durdurunca satıştaki ilanların stoğu 0 gönderilir (ilanlar silinmez, otomatik senkron kapalı olsa da uygulanır). Açınca XML stokları ve fiyatlar geri gönderilir.</small>
         </div>
@@ -114,7 +120,7 @@ export default function Overview({ api, notify, marketplace }: Props) {
         ) : (
           <div className="row">
             <span className={`pill ${s?.auto_sync ? "ok" : "partial"}`}>{!s ? "Yükleniyor..." : s.auto_sync ? "Açık" : "Kapalı"}</span>
-            <button className={`btn ${s && !s.auto_sync ? "primary" : ""}`} onClick={toggleAuto} disabled={!s || toggling}>
+            <button className={`btn ${s && !s.auto_sync ? "primary" : ""}`} onClick={toggleAuto} disabled={!s || toggling || closed} title={closed ? closedWhy : undefined}>
               {toggling ? "Kaydediliyor..." : s?.auto_sync ? "Duraklat" : "Aç"}
             </button>
             {s?.auto_sync && <span className="muted" style={{ fontSize: 13 }}>sonraki çalışma: {nextScheduledRun().toLocaleString("tr-TR")}</span>}
@@ -142,7 +148,7 @@ export default function Overview({ api, notify, marketplace }: Props) {
         <div className="grid">
           {ACTIONS.map((a) => (
             <div key={a.mode}>
-              <button className={`btn ${a.primary ? "primary" : ""}`} disabled={!!busy} onClick={() => start(a.mode, a.confirm)}>
+              <button className={`btn ${a.primary ? "primary" : ""}`} disabled={!!busy || closed} title={closed ? closedWhy : undefined} onClick={() => start(a.mode, a.confirm)}>
                 {busy === a.mode ? "Başlatılıyor..." : a.label}
               </button>
               <p className="muted" style={{ fontSize: 13, marginTop: 6 }}>{a.hint}</p>

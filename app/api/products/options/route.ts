@@ -15,10 +15,11 @@ export async function GET(req: NextRequest) {
   const db = admin();
   // Marka/kategori özeti 43 bin ürünü tarar (~1,5 sn): sunucu örneğinde 10 dk önbellek
   const fresh = facetCache && Date.now() - facetCache.at < 600000;
-  const [cm, pr, sup] = await Promise.all([
+  const [cm, pr, sup, stores] = await Promise.all([
     db.from("category_map").select("xml_category, marketplace, category_name").limit(5000),
     fresh ? Promise.resolve({ data: facetCache!.data, error: null }) : db.rpc("product_facets").then((r) => { if (!r.error) facetCache = { at: Date.now(), data: r.data }; return r; }),
     db.from("suppliers").select("code, name").order("created_at"),
+    db.from("marketplace_settings").select("marketplace, enabled").in("marketplace", ["hepsiburada", "hepsiburada2"]),
   ]);
   if (cm.error) return dbError(cm.error);
   if (pr.error) return dbError(pr.error);
@@ -35,6 +36,8 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({
     brands: [...brands].sort((x, y) => y[1] - x[1]).map(([b]) => b),
     defaultBrand: DEFAULT_BRAND,
+    // Mağaza açık mı (K 28.11: Hepsiburada Mardoni kapalıyken gönderim düğmeleri devre dışı + nedeni yazılı)
+    storesOpen: Object.fromEntries((stores.data ?? []).map((x: any) => [x.marketplace, x.enabled === true])),
     // Kaynak filtresi: elle, dosya, tedarikçiler
     sources: [{ id: "manual", label: "Elle eklenen" }, { id: "csv", label: "Dosyadan" }, ...(sup.data ?? []).map((x: any) => ({ id: `xml:${x.code}`, label: x.name }))],
     categories: [...cats].sort((x, y) => x[0].localeCompare(y[0], "tr")).map(([name, e]) => ({ name, markets: [...e.markets], names: e.names })),

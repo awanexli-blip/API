@@ -12,6 +12,8 @@
 //   orders                       siparişler (uç doğrulanacak)
 //   raw <GET|POST> <mpop|listing|oms> <yol> [json]     serbest istek (test sırasında uç/alan denemek için)
 // Ortam: HB_MERCHANT_ID, HB_USERNAME, HB_PASSWORD, HB_ENV (boş = test/SIT, prod = canlı), XML_URL, SUPABASE_*.
+// İkinci mağaza (K 28.11): komuttan ÖNCE ya da sonra `--mp hepsiburada2` (HB2_MERCHANT_ID + HB2_SERVICE_KEY ya da HB2_USERNAME/HB2_PASSWORD, HB2_ENV, HB2_USER_AGENT).
+//   salt okunur bağlantı testi:  node --experimental-strip-types worker/hb-tool.ts --mp hepsiburada2 ping
 
 import { createClient } from "@supabase/supabase-js";
 import { writeFileSync } from "node:fs";
@@ -19,12 +21,18 @@ import { bandsFrom, calcPrice } from "./pricing.ts";
 import { env, num, san } from "./core/util.ts";
 import { loadXml } from "./core/xml.ts";
 import { loadBrandMatcher } from "./core/brand-risk.ts";
-import { createHepsiburada, firstArray, hbAttributeValues, hbCategoryAttributes, hbClient } from "./marketplaces/hepsiburada.ts";
+import { createHepsiburada, firstArray, hbAttributeValues, hbCategoryAttributes, hbClient, hbCreds } from "./marketplaces/hepsiburada.ts";
+import { isHb } from "./core/mp-family.ts";
 import type { NewProduct } from "./marketplaces/types.ts";
 
-const [cmd = "ping", ...args] = process.argv.slice(2);
-const c = hbClient();
-const out: any = { command: cmd, args, env: c.prod ? "prod" : "sit", merchant: c.MERCHANT, at: new Date().toISOString() };
+const argv = process.argv.slice(2);
+const mpIdx = argv.indexOf("--mp");
+const MP = mpIdx >= 0 ? String(argv.splice(mpIdx, 2)[1] ?? "") : "hepsiburada";
+if (!isHb(MP)) { console.error(`--mp yalnızca hepsiburada | hepsiburada2 olabilir (verilen: ${MP})`); process.exit(2); }
+const [cmd = "ping", ...args] = argv;
+let c: ReturnType<typeof hbClient>;
+try { c = hbClient({ id: MP }); } catch (e: any) { console.error(`${MP}: ${e?.message ?? e} (kimlik tanımlı değil, hiçbir istek yapılmadı)`); process.exit(1); }
+const out: any = { command: cmd, marketplace: MP, args, env: c.prod ? "prod" : "sit", merchant: c.MERCHANT, at: new Date().toISOString() };
 const log = (title: string, data?: unknown) => {
   console.log(`\n=== ${title}`);
   if (data !== undefined) console.log(typeof data === "string" ? data : JSON.stringify(data, null, 1).slice(0, 8000));
@@ -49,7 +57,7 @@ async function allCategories() {
 async function settings() {
   const db = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
   const { data: base } = await db.from("settings").select("*").eq("id", 1).single();
-  const { data: ms } = await db.from("marketplace_settings").select("*").eq("marketplace", "hepsiburada").maybeSingle();
+  const { data: ms } = await db.from("marketplace_settings").select("*").eq("marketplace", MP).maybeSingle();
   const s: any = { ...base };
   for (const [k, v] of Object.entries(ms ?? {})) if (v != null) s[k] = v;
   return s;
@@ -57,10 +65,14 @@ async function settings() {
 
 async function main() {
   if (cmd === "ping") {
-    try { const r = await c.hb(`${c.LISTING}/listings/merchantid/${c.MERCHANT}?offset=0&limit=1`); log("listing erişimi: TAMAM", r); } catch (e: any) { log("listing erişimi: HATA", e.message); }
+    try { const r = await c.hb(`${c.LISTING}/listings/merchantid/${c.MERCHANT}?offset=0&limit=1`); log("listing erişimi: TAMAM", r); } catch (e: any) {
+      // Yeni mağaza: kimlik geçerli, henüz ilan yok -> 404 ListingNotFoundException
+      if (/ 404 /.test(e.message) && /ListingNotFound/i.test(e.message)) log("listing erişimi: TAMAM (kimlik geçerli, mağazada henüz ilan yok)", e.message.slice(0, 200)); else log("listing erişimi: HATA", e.message);
+    }
     try { const r = await c.hb(`${c.MPOP}/product/api/categories/get-all-categories?leaf=true&status=ACTIVE&available=true&version=1&page=0&size=2`); log("katalog (mpop) erişimi: TAMAM", r); } catch (e: any) { log("katalog erişimi: HATA", e.message); }
     // Kimlik biçimi teşhisi: Hepsiburada dokümanı kapalı, kaynaklar çelişiyor. Olası birleşimleri dene (gizli değerler yazılmaz, yalnızca etiket)
-    const M = c.MERCHANT, U = process.env.HB_USERNAME ?? "", P = process.env.HB_PASSWORD ?? "", UA = process.env.HB_USER_AGENT ?? "";
+    const cr = hbCreds(MP);
+    const M = c.MERCHANT, U = cr.user, P = cr.pass, UA = cr.ua;
     const combos: [string, string, string, string][] = [
       ["kullanıcı adı : şifre, UA = kullanıcı adı", U, P, U],
       ["mağaza ID : şifre, UA = kullanıcı adı", M, P, U],
@@ -80,7 +92,9 @@ async function main() {
       for (const [name, url] of urls) {
         try {
           const res = await fetch(url, { headers: { Authorization: "Basic " + Buffer.from(`${user}:${pass}`).toString("base64"), "User-Agent": ua, Accept: "application/json" } });
-          parts.push(`${name}: ${res.ok ? "ÇALIŞIYOR" : `HTTP ${res.status}`}`);
+          // 404 ListingNotFound: kimlik geçerli ama mağazada ilan yok (yeni mağaza) -> çalışıyor sayılır
+          const nf = !res.ok && res.status === 404 && name === "listing" && /ListingNotFound/i.test(await res.text().catch(() => ""));
+          parts.push(`${name}: ${res.ok || nf ? "ÇALIŞIYOR" : `HTTP ${res.status}`}${nf ? " (ilan yok)" : ""}`);
         } catch (e: any) { parts.push(`${name}: bağlantı hatası`); }
       }
       result[label] = parts.join(" · ");
@@ -139,7 +153,7 @@ async function main() {
     const filter = lo(args.slice(2).join(" "));
     if (!categoryId) throw new Error("kullanım: send <adet> <hbKategoriId> [başlık/kategori filtresi]");
     const s = await settings();
-    const mp = createHepsiburada();
+    const mp = createHepsiburada({ id: MP });
     const existing = new Set((await mp.loadListings()).map((l) => l.id));
     const minStock = Number(s.min_stock ?? 5);
     const cfg = {
@@ -195,7 +209,7 @@ async function main() {
   if (cmd === "stock" || cmd === "price") {
     const [sku, value] = args;
     if (!sku || value == null) throw new Error(`kullanım: ${cmd} <merchantSku> <değer>`);
-    const mp = createHepsiburada();
+    const mp = createHepsiburada({ id: MP });
     const item = cmd === "stock" ? { id: sku, price: null, quantity: Number(value) } : { id: sku, price: Number(value), quantity: NaN };
     let res;
     if (cmd === "price") {

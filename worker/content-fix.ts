@@ -52,12 +52,12 @@ let attrQuota = false; // bu çalışmada Gemini arama kotası doldu
 type Res = { result: "degisiklik" | "yok" | "atlandi" | "hata"; findings: Finding[]; proposals: AttrProposal[]; summary: Record<string, any> };
 
 async function wantedAttrs(p: P): Promise<WantAttr[]> {
-  const { data } = await db.from("marketplace_listings").select("marketplace, category_id").eq("product_id", p.id).in("marketplace", ["trendyol", "hepsiburada"]).not("category_id", "is", null);
+  const { data } = await db.from("marketplace_listings").select("marketplace, category_id").eq("product_id", p.id).in("marketplace", ["trendyol", "hepsiburada", "hepsiburada2"]).not("category_id", "is", null);
   const out: WantAttr[] = [];
   const seen = new Set<string>();
   for (const l of data ?? []) {
-    const k = `${l.marketplace}|${l.category_id}`; if (seen.has(k)) continue; seen.add(k);
-    const defs = await getAttrs(db, l.marketplace, String(l.category_id)).catch(() => []);
+    const k = `${l.marketplace === "hepsiburada2" ? "hepsiburada" : l.marketplace}|${l.category_id}`; if (seen.has(k)) continue; seen.add(k);
+    const defs = await getAttrs(db, l.marketplace === "hepsiburada2" ? "hepsiburada" : l.marketplace, String(l.category_id)).catch(() => []);
     const has = (n: string) => { const a = p.attributes ?? {}; return [n, `${n}@${l.marketplace}`].some((x) => a[x] != null && String(a[x]).trim() !== ""); };
     const list = defs.filter((d) => !d.variant && !d.custom && d.values.length > 0 && d.values.length <= 300 && !has(d.name) && !/garanti|menşe|mense|barkod|stok/i.test(d.name))
       .sort((a, b) => Number(b.required) - Number(a.required)).slice(0, 8);

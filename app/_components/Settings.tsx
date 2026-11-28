@@ -6,6 +6,7 @@ import { tl, type Props, type Row } from "./shared";
 import cargo from "@/worker/data/hepsiburada/cargo.json";
 import { TY_CARRIERS } from "@/worker/data/trendyol/cargo";
 import { tyShipCfg, tyBands, tyDesiCost } from "@/worker/core/trendyol-cargo";
+import { isHb, mpLabel } from "@/worker/core/mp-family";
 
 const tariff = cargo as { carriers: string[]; byDesi: Record<string, number[]> };
 // Kargo basamakları metni: "200=43,99; 400=75,99" (sipariş tutarı bu değerin altındaysa satıcının ödediği kargo)
@@ -90,7 +91,7 @@ export default function Settings({ api, notify, marketplace }: Props) {
   // Trendyol: firma seçiliyse barem + desi tarifesi (worker ile aynı hesap)
   const tyCargo = marketplace === "trendyol" && f.cargo_carrier ? tyShipCfg(simDesi, f.cargo_carrier, f.cargo_fast === true, Number(f.default_desi) || 2) : null;
   if (tyCargo) Object.assign(cfg, tyCargo);
-  const label = marketplace === "trendyol" ? "Trendyol" : marketplace === "hepsiburada" ? "Hepsiburada" : marketplace;
+  const label = mpLabel(marketplace);
   // Yalnızca sayısal alanlar kontrol edilir (true/false ayarlar Number.isFinite'te hep geçersiz sayılıyordu)
   const badFields = FIELDS.filter((x) => !(x.optional && String(f[x.key] ?? "").trim() === "") && !Number.isFinite(num(x.key))).map((x) => x.label);
   if (byDesi && !Number.isFinite(cfg.shippingCost)) badFields.push("Desi kargo tarifesi");
@@ -152,7 +153,7 @@ export default function Settings({ api, notify, marketplace }: Props) {
         <div className="grid" style={{ gridTemplateColumns: "1fr" }}>
           {"commission_plus_vat" in f ? (
             <label className="check"><input type="checkbox" checked={!!f.commission_plus_vat} onChange={(e) => setF({ ...f, commission_plus_vat: e.target.checked })} />
-              Komisyon oranı +KDV (komisyon faturasına ayrıca KDV ekleniyor){marketplace === "hepsiburada" ? " — Hepsiburada sözleşmesine göre evet" : " — Trendyol'da komisyonlara KDV dahil: kapalı kalmalı"}</label>
+              Komisyon oranı +KDV (komisyon faturasına ayrıca KDV ekleniyor){isHb(marketplace) ? " — Hepsiburada sözleşmesine göre evet" : " — Trendyol'da komisyonlara KDV dahil: kapalı kalmalı"}</label>
           ) : <p className="muted" style={{ fontSize: 13 }}>Komisyon +KDV ayarı için Supabase migration 002 çalıştırılmalı.</p>}
           {"shipping_mode" in f && <>
             <label className="f" style={{ maxWidth: 520 }}>Kargo ücreti nasıl hesaplansın?
@@ -189,7 +190,7 @@ export default function Settings({ api, notify, marketplace }: Props) {
             {"shipping_bands_text" in f && <label className="f" style={{ maxWidth: 520 }}>Kargo basamakları (barem)
               <input type="text" placeholder="200=43,99; 400=75,99" value={f.shipping_bands_text} onChange={(e) => setF({ ...f, shipping_bands_text: e.target.value })} />
               <small>Sipariş tutarı bu değerin altındaysa satıcının ödediği sabit kargo; son basamağın üstünde desi tarifesi. Doluysa ücretsiz kargo eşiği kullanılmaz. Boş = basamak yok.
-                {marketplace === "hepsiburada" ? " Hepsiburada 21.09.2026: 0–199,99 TL 43,99 + KDV, 200–399,99 TL 75,99 + KDV (hepsiJET/Sürat, 0–1 gün kargolama)." : ""}
+                {isHb(marketplace) ? " Hepsiburada 21.09.2026: 0–199,99 TL 43,99 + KDV, 200–399,99 TL 75,99 + KDV (hepsiJET/Sürat, 0–1 gün kargolama)." : ""}
                 {marketplace === "trendyol" ? " Trendyol: 300 TL altında da kargo satıcıdan kesiliyor (Ekim dökümü: 139–199 TL siparişte 58–65 TL ya da 104 TL, 200–300 TL'de 102–112 TL, üstünde 107–115 TL; KDV dahil). Son basamağın üstü: yukarıdaki kargo ücreti." : ""}</small>
             </label>}
         </div>

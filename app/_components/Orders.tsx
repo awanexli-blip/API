@@ -9,7 +9,7 @@ const ST: Record<string, [string, string]> = {
   new: ["Yeni", "info"], ready: ["Hazırlanıyor", "info"], sent_to_supplier: ["Tedarikçiye iletildi", "info"], shipped: ["Kargoda", "ok"],
   delivered: ["Teslim edildi", "ok"], cancelled: ["İptal", ""], returned: ["İade", "partial"], problem: ["Sorunlu", "error"],
 };
-const MP: Record<string, string> = { trendyol: "Trendyol", hepsiburada: "Hepsiburada", amazon: "Amazon" };
+const MP: Record<string, string> = { trendyol: "Trendyol", hepsiburada: "Hepsiburada ÖzSaray", hepsiburada2: "Hepsiburada Mardoni", amazon: "Amazon" };
 const PUSH: Record<string, string> = { pending: "Sırada", sending: "Gönderiliyor", done: "Bildirildi", failed: "Gönderilemedi" };
 const PROVIDERS: [string, string][] = [["YKMP", "Yurtiçi"], ["ARASMP", "Aras"], ["MNGMP", "MNG / DHL eCommerce"], ["SURATMP", "Sürat"], ["PTTMP", "PTT"], ["HOROZMP", "Horoz"], ["TEXMP", "Trendyol Express"], ["KOLAYGELSINMP", "Kolay Gelsin"], ["CEVAMP", "Ceva"], ["SENDEOMP", "Sendeo"], ["UPSMP", "UPS"]];
 // Sipariş kâr dökümü (orders.fin, KDV dahil TL)
