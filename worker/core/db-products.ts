@@ -467,7 +467,7 @@ export async function processSendJobs(ctx: DbCtx, worker: string): Promise<SendR
             const srcCat = manualCat ? "manual" : ctx.catMap.get(p.category)?.category_id ? "map" : categoryId ? "predicted" : "none";
             const dupB = await tyDupBarcodes(vlist.map((x: any) => keyFor(p.source, x)).filter(Boolean));
             const why = tySafeCheck({ verifiedNoBrand: noBrandOk(p), title: p.title, description: p.description, brand: p.brand, category: p.category, mpCategory: catName, barcodes: [key], images: vImages, stock: Math.max(0, Number(v.stock ?? 0) - Number(v.reserved ?? 0)) },
-              { dupBarcodes: dupB, knownPrefixes: tySafe.prefixes, allowedBrands: tySafe.brands, extraPlaceholders: [...supBrand.values()].flatMap((x) => x.split("|")), categorySource: srcCat, categoryMode: tySafe.categoryMode, predictedHigh: pick === pred && pred?.level === "yuksek", minStock: tySafe.minStock });
+              { dupBarcodes: dupB, knownPrefixes: tySafe.prefixes, allowedBrands: tySafe.brands, extraPlaceholders: [...supBrand.values()].flatMap((x) => x.split("|")), categorySource: srcCat, categoryMode: tySafe.categoryMode, predictedHigh: pick === pred && pred?.level === "yuksek", minStock: tySafe.minStock, onlyCategory: tySafe.onlyCategory });
             if (why.length) { fail(key, p, v, `Güvenli liste (yeni mağaza): ${why.join(" · ")}`); continue; }
           }
           const risky = brandRisk?.(p.title, p.description ?? "");

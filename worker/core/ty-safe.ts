@@ -90,6 +90,8 @@ export type TySafeCtx = {
   categoryMode?: "strict" | "high";
   predictedHigh?: boolean;
   minStock?: number;
+  /** K 28.11: Trendyol'a şimdilik yalnızca oyuncak. Pazaryeri kategori adı bu kalıba uymazsa gönderilmez (undefined = denetim yok) */
+  onlyCategory?: RegExp;
 };
 
 /** Son kapı (adaptör): barkod GTIN, marka gerçek, +18/yasak değil. Neden ya da null. */
@@ -134,17 +136,23 @@ export function tySafeCheck(p: TySafeInput, ctx: TySafeCtx = {}): string[] {
   const src = ctx.categorySource ?? "none";
   const catOk = src === "manual" || src === "map" || (src === "predicted" && ctx.categoryMode === "high" && ctx.predictedHigh);
   if (!catOk) out.push(src === "predicted" ? "kategori: yalnızca tahmin (elle seç ya da kategori eşlemesini onayla)" : "kategori: seçilmemiş");
+  if (ctx.onlyCategory && !ctx.onlyCategory.test(fold(p.mpCategory ?? ""))) out.push(`kapsam: Trendyol'a şimdilik yalnızca oyuncak gönderiliyor (kategori: ${p.mpCategory || "yok"})`);
   if (!(p.images ?? []).some((u) => /^https?:\/\//.test(String(u)))) out.push("görsel yok");
   if (ctx.minStock != null && Number(p.stock ?? 0) < ctx.minStock) out.push(`stok: tedarikçide ${Number(p.stock ?? 0)} (< ${ctx.minStock}, iptal riski)`);
   return out;
 }
 
 /** app_state "ty_safe": yoksa AÇIK (güvenli varsayılan). */
-export type TySafeCfg = { enabled: boolean; categoryMode: "strict" | "high"; minStock: number; brandAllowlist: boolean };
+export type TySafeCfg = { enabled: boolean; categoryMode: "strict" | "high"; minStock: number; brandAllowlist: boolean; onlyCategory?: RegExp };
+/** K 28.11 varsayılan kapsam: oyuncak (Trendyol "Oyuncak" dalı) + puzzle/yapboz. app_state ty_safe.onlyCategory = "" kapatır. */
+export const TY_TOY_SCOPE = "oyuncak|puzzle|yapboz";
 export function parseTySafe(v: unknown): TySafeCfg {
   let o: any = v;
   if (typeof v === "string") { try { o = JSON.parse(v); } catch { o = null; } }
   o = o && typeof o === "object" ? o : {};
   const ms = Number(o.minStock);
-  return { enabled: o.enabled !== false, categoryMode: o.categoryMode === "high" ? "high" : "strict", minStock: Number.isFinite(ms) && ms >= 0 ? ms : 5, brandAllowlist: o.brandAllowlist !== false };
+  const oc = typeof o.onlyCategory === "string" ? o.onlyCategory : TY_TOY_SCOPE;
+  let onlyCategory: RegExp | undefined;
+  try { onlyCategory = oc.trim() ? new RegExp(fold(oc), "i") : undefined; } catch { onlyCategory = new RegExp(TY_TOY_SCOPE, "i"); } // bozuk kalıp: güvenli varsayılan
+  return { enabled: o.enabled !== false, categoryMode: o.categoryMode === "high" ? "high" : "strict", minStock: Number.isFinite(ms) && ms >= 0 ? ms : 5, brandAllowlist: o.brandAllowlist !== false, onlyCategory };
 }

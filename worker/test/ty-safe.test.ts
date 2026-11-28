@@ -36,6 +36,12 @@ check("tam denetim: görsel yok", tySafeCheck({ ...base, images: [] }, { categor
 
 const d = parseTySafe(null);
 check("ayar: yoksa açık, strict, min stok 5, marka listesi açık", d.enabled && d.categoryMode === "strict" && d.minStock === 5 && d.brandAllowlist, d);
+const toy = parseTySafe(null).onlyCategory;
+check("kapsam (K 28.11): varsayılan yalnızca oyuncak", !!toy && toy.test("anne & bebek & çocuk > oyuncak > eğitici oyuncak") && toy.test("hobi & eğlence > oyun grupları > puzzle") && !toy.test("şamdan & mumluk") && !toy.test("kapak & kılıf"));
+check("kapsam: oyuncak dışı kategori gönderilmez", tySafeCheck({ ...base, mpCategory: "Kapak & Kılıf" }, { categorySource: "map", onlyCategory: toy }).some((r) => /yalnızca oyuncak/.test(r)));
+check("kapsam: oyuncak kategorisi geçer", !tySafeCheck({ ...base, mpCategory: "Anne & Bebek & Çocuk > Oyuncak > Peluş" }, { categorySource: "map", onlyCategory: toy }).some((r) => /kapsam/.test(r)));
+check("kapsam: kategori adı yoksa gönderilmez", tySafeCheck(base, { categorySource: "map", onlyCategory: toy }).some((r) => /kapsam/.test(r)));
+check("kapsam: '' ile kapatılır", parseTySafe({ onlyCategory: "" }).onlyCategory === undefined);
 check("ayar: kapatılabilir", parseTySafe({ enabled: false }).enabled === false);
 
 console.log(fails ? `\n${fails} test başarısız` : "\nGüvenli liste testleri geçti");
