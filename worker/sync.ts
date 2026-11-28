@@ -176,6 +176,11 @@ async function ordersPart(mp: any, s: any) {
 async function main() {
   const s = await loadSettings();
   if (s.enabled === false) return { skippedRun: `${marketplaceId} panelde kapalı` };
+  // Acil durdurma (K 21.11, Trendyol hesabı kapandı): app_state "halt:<pazaryeri>" = on iken pazaryerine hiçbir şey yazılmaz (sipariş okuma sürer). Kaldırmak için satırı sil.
+  if (!ordersOnly && mode !== "preview") {
+    const { data: halt } = await db.from("app_state").select("value").eq("key", `halt:${marketplaceId}`).maybeSingle();
+    if (halt && String(halt.value).replace(/"/g, "") === "on") return { skippedRun: `${marketplaceId} acil durduruldu (app_state halt:${marketplaceId})` };
+  }
   if (!ordersOnly) {
     s.sales_paused = s.sales_paused === true || (await pausedIn(db));
     // Sipariş veritabanı (Supabase) ulaşılamazsa (12.11: egress kotası aşıldı, proje kısıtlandı) stok senkronu DURMAZ:

@@ -93,12 +93,12 @@ async function productContext(db: any, marketplace: string, key: string | null, 
 // sipariş en fazla 40 dk bekletilir (sonraki senkronda tedarikçi ve kârla gider); 40 dk'da hâlâ boşsa gerçek sorun: yine de bildirilir.
 // Her sipariş bir kez (notifications "order:<id>"); son 90 dakikada oluşanlara bakılır.
 const ORDER_WAIT_MS = 40 * 60000;
-export async function notifyOrders(db: any, mp: Marketplace) {
+export async function notifyOrders(db: any, mp: Marketplace, resendLast = 0) {
   if (!telegramEnabled()) return 0;
-  const { data: all } = await db.from("orders").select("id, order_no, total, est_net, status, created_at, needs_attention, attention_reason, order_lines(title, qty, listing_key, supplier_sku, product_id, cost_snapshot)").eq("marketplace", mp.id).gte("created_at", new Date(Date.now() - 90 * 60000).toISOString()).order("created_at").limit(40);
+  const { data: all } = await db.from("orders").select("id, order_no, total, est_net, status, created_at, needs_attention, attention_reason, order_lines(title, qty, listing_key, supplier_sku, product_id, cost_snapshot)").eq("marketplace", mp.id).gte("created_at", new Date(Date.now() - (resendLast ? 30 * 86400000 : 90 * 60000)).toISOString()).order("created_at", { ascending: !resendLast }).limit(resendLast || 40);
   const { data: done } = (all ?? []).length ? await db.from("notifications").select("key").in("key", (all ?? []).map((o: any) => `order:${o.id}`)) : { data: [] };
   const sent = new Set((done ?? []).map((x: any) => x.key));
-  const data = (all ?? []).filter((o: any) => !sent.has(`order:${o.id}`) && ((o.order_lines ?? []).every((l: any) => l.cost_snapshot != null || l.supplier_sku != null || l.product_id != null) || Date.now() - Date.parse(o.created_at) > ORDER_WAIT_MS));
+  const data = (all ?? []).filter((o: any) => (resendLast || !sent.has(`order:${o.id}`)) && ((o.order_lines ?? []).every((l: any) => l.cost_snapshot != null || l.supplier_sku != null || l.product_id != null) || Date.now() - Date.parse(o.created_at) > ORDER_WAIT_MS));
   // order_lines -> products yabancı anahtarı yok (gömülü seçim olmaz): ürünler ayrı okunur
   const ids = [...new Set((data ?? []).flatMap((o: any) => (o.order_lines ?? []).map((l: any) => l.product_id)).filter(Boolean))];
   const { data: prods } = ids.length ? await db.from("products").select("id, source, sku").in("id", ids) : { data: [] };
@@ -110,13 +110,13 @@ export async function notifyOrders(db: any, mp: Marketplace) {
       const p = l.product_id ? prod.get(l.product_id) : null;
       const code = l.supplier_sku ?? p?.sku ?? null;
       const sup = p?.source === "manual" ? "Kendi ürünün" : p?.source ? supName.get(p.source) ?? String(p.source).replace(/^xml:/, "") : supplierOfBarcode(code ?? l.listing_key);
-      return `${l.qty} × ${esc(l.title)}\n   🏭 <b>${esc(sup)}</b>${code ? ` · kod ${esc(code)}` : ""}`;
+      return `${l.qty} × ${esc(l.title)}\n   🏭 <b>${esc(sup)}</b>${code ? ` · kod ${esc(code)}` : ""}${l.cost_snapshot != null ? ` · alış ${Number(l.cost_snapshot).toFixed(2)} TL` : ""}`;
     }).join("\n");
     const loss = o.est_net != null && Number(o.est_net) < 0;
     const noCost = o.est_net == null ? "\n🚨 Ürün hiçbir tedarikçide eşleşmedi / maliyet yok: siparişi tedarikçiye vermeden kontrol et" : "";
-    const { error: ne } = await db.from("notifications").insert({ key: `order:${o.id}` });
+    const { error: ne } = resendLast ? { error: null } : await db.from("notifications").insert({ key: `order:${o.id}` });
     if (ne) continue; // başka çalışma az önce gönderdi (anahtar tekil)
-    await tgSend(`${loss ? "🚨 <b>ZARARINA SİPARİŞ</b>" : "🛒 <b>Yeni sipariş</b>"} (${esc(mp.label)}) ${esc(o.order_no ?? "")}\n${lines}\n<b>Tutar:</b> ${Number(o.total ?? 0).toFixed(2)} TL${o.est_net != null ? ` · tahmini net ${Number(o.est_net).toFixed(2)} TL` : ""}${noCost}${o.needs_attention ? `\n⚠️ ${esc(o.attention_reason ?? "dikkat")}` : ""}`);
+    await tgSend(`${loss ? "🚨 <b>ZARARINA SİPARİŞ</b>" : "🛒 <b>Yeni sipariş</b>"} (${esc(mp.label)}) ${esc(o.order_no ?? "")}\n${lines}\n<b>Satış:</b> ${Number(o.total ?? 0).toFixed(2)} TL${(o.order_lines ?? []).length && (o.order_lines ?? []).every((l: any) => l.cost_snapshot != null) ? ` · alış toplam ${(o.order_lines ?? []).reduce((t: number, l: any) => t + Number(l.cost_snapshot) * Number(l.qty || 1), 0).toFixed(2)} TL` : ""}${o.est_net != null ? ` · kâr (tahmini net) ${Number(o.est_net).toFixed(2)} TL` : ""}${noCost}${o.needs_attention ? `\n⚠️ ${esc(o.attention_reason ?? "dikkat")}` : ""}`);
   }
   return (data ?? []).length;
 }

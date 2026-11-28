@@ -11,7 +11,8 @@ import { resolveBezosLine, planBezosOrder, type ResolveDeps } from "./core/suppl
 
 const arg = (n: string) => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : undefined; };
 const cmd = process.argv[2];
-if (cmd !== "dry") { console.log("kullanım: supplier-order.ts dry [--order <no>] [--days 7]"); process.exit(1); }
+if (cmd !== "dry" && cmd !== "send") { console.log("kullanım: supplier-order.ts dry|send --order <no> [--days 7]  (send: GERÇEK sipariş, tek sipariş no zorunlu)"); process.exit(1); }
+if (cmd === "send" && !arg("--order")) { console.log("send için --order <no> zorunlu"); process.exit(1); }
 const db = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
 const KEY = env("BEZOS_API_KEY"), BASE = "https://bezos.com.tr/api/v1";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -65,6 +66,16 @@ for (const o of (orders ?? []) as any[]) {
     otherSupplierLines: others, amount: Math.round(amount * 100) / 100, saleTotal: Number(o.total), estNet: o.est_net,
     lines: res.map((x, i) => ({ title: String(lines[i].title ?? "").slice(0, 80), qty: x.qty, ok: x.res.ok, code: x.res.ok ? x.res.code : null, by: x.res.ok ? x.res.by : null, reason: x.res.ok ? null : x.res.reason, stock: x.res.ok ? x.res.product.stock : null, unitPrice: x.res.ok ? x.res.product.unitPrice : null })),
     request: body });
+}
+if (cmd === "send") {
+  for (const d of drafts) {
+    if (!d.ready) { console.log(`ATLANDI ${d.order_no}: hazır değil`); continue; }
+    const o: any = (orders as any[]).find((x) => x.id === d.order_id);
+    const r = await fetch(BASE + "/orders", { method: "POST", headers: { Authorization: `Bearer ${KEY}`, "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ ...d.request, customer: o.customer_name }), signal: AbortSignal.timeout(30000) });
+    const j: any = await r.json().catch(() => null);
+    console.log(`GÖNDERİLDİ ${d.order_no}: HTTP ${r.status}`, JSON.stringify(j)?.replace(/"customer"\s*:\s*"[^"]*"/g, '"customer":"…"').slice(0, 500));
+  }
+  process.exit(0);
 }
 const report = { at: new Date().toISOString(), mode: "dry", balance: Number(me.body?.balance ?? NaN), orders: drafts.length, ready: drafts.filter((d) => d.ready).length, drafts };
 await db.from("app_state").upsert({ key: "supplier_order_dry", value: JSON.stringify(report), updated_at: report.at }, { onConflict: "key" });
