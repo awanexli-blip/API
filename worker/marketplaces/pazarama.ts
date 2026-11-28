@@ -134,25 +134,33 @@ export function createPazarama(): Marketplace {
     // Onaylı ürünler (imleç sayfalı, en çok 100). Yol/alan adları canlıda doğrulanmadı.
     async loadListings(): Promise<Listing[]> {
       const out: Listing[] = [];
-      let cursor = "";
-      for (let guard = 0; guard < 2000; guard++) {
-        const r = await pz(`${EP.approved}?Approved=true&Page=1&Size=100${cursor ? "&Cursor=" + encodeURIComponent(cursor) : ""}`);
-        const list = arr(r.data ?? r);
-        for (const l of list) {
-          const code = String(l.code ?? l.productCode ?? "");
-          if (!code) continue;
-          out.push({
-            id: code, mpSku: l.stockCode ? String(l.stockCode) : undefined,
-            title: String(l.displayName ?? l.name ?? "").slice(0, 120),
-            price: Number(l.salePrice ?? l.listPrice), quantity: Number(l.stockCount ?? 0),
-            vatRate: l.vatRate != null ? Number(l.vatRate) : undefined,
-            categoryId: l.categoryId ? String(l.categoryId) : undefined,
-            status: "active", // satış kapalı/durum kodları doğrulanana kadar onaylı liste açık sayılır
-          });
+      const seen = new Set<string>();
+      // Canlı 28.11: Approved=true yalnızca onaylı listeyi verir; Approved=false'ta hem "Onay Bekliyor" (state 1) hem de "Satışta Olan" (state 15,
+      // henüz onaylı listeye geçmemiş ama satışta) ilanlar var. Satıştakileri atlamak stok sıfırlamayı ve fiyat/stok güncellemeyi kaçırırdı (satış riski).
+      // Sayfalama: yanıt sayfa numarasıyla (Page) ilerler; imleç (nextCursor) gelirse o kullanılır.
+      for (const approved of ["true", "false"]) {
+        let cursor = "";
+        for (let page = 1; page < 2000; page++) {
+          const r = await pz(`${EP.approved}?Approved=${approved}&Page=${page}&Size=100${cursor ? "&Cursor=" + encodeURIComponent(cursor) : ""}`);
+          const list = arr(r.data ?? r);
+          for (const l of list) {
+            const code = String(l.code ?? l.productCode ?? "");
+            if (!code || seen.has(code)) continue;
+            const onSale = approved === "true" || Number(l.state) === 15 || /satışta/i.test(String(l.status ?? ""));
+            seen.add(code);
+            out.push({
+              id: code, mpSku: l.stockCode ? String(l.stockCode) : undefined,
+              title: String(l.displayName ?? l.name ?? "").slice(0, 120),
+              price: Number(l.salePrice ?? l.listPrice), quantity: Number(l.stockCount ?? 0),
+              vatRate: l.vatRate != null ? Number(l.vatRate) : undefined,
+              categoryId: l.categoryId ? String(l.categoryId) : undefined,
+              status: onSale ? "active" : "pending", // onay bekleyen ilana stok/fiyat gönderilmez
+            });
+          }
+          cursor = String(r.data?.nextCursor ?? r.nextCursor ?? "");
+          if (cursor ? !list.length : list.length < 100) break;
+          await sleep(300);
         }
-        cursor = String(r.data?.nextCursor ?? r.nextCursor ?? "");
-        if (!cursor || !list.length) break;
-        await sleep(300);
       }
       return out;
     },
@@ -305,7 +313,12 @@ export function createPazarama(): Marketplace {
               if (out.reasons.length < 30) out.reasons.push(`${sku}: ${why}`.slice(0, 300));
             }
             if (st === 3 && !failedList.length) { out.failedItems++; out.reasons.push(`${kind}:${tid}: Pazarama toplu istek hata (status 3)`); }
-          } catch (e: any) { next.push(id); console.error(e.message); }
+          } catch (e: any) {
+            // Stok/fiyat sonuç ucu canlıda 404 (28.11: getListingResult yok, doğru ad bilinmiyor): sonsuza dek "bekliyor" kalmasın, doğrulanamadı diye kapatılır
+            // (fiyat/stok ucunun kendisi 200 + takip kimliği döndü; etki ilan listesinden doğrulandı: updatePrice-v2 fiyatı değiştirdi)
+            if (kind !== "product" && /Pazarama 404 /.test(String(e?.message))) { out.checked++; out.done!.push(id); continue; }
+            next.push(id); console.error(e.message);
+          }
           await sleep(300);
         }
         todo = next;
