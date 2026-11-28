@@ -242,7 +242,11 @@ export function createPazarama(): Marketplace {
             const hit = matchOptions(def).map((o) => a.values.find((v: any) => lo(v.value) === lo(o))).find(Boolean);
             if (hit) attrs.push({ attributeId: a.id, attributeValueId: hit.id });
             else if (!a.values.length && def) attrs.push({ attributeId: a.id, attributeValue: String(def) }); // serbest metin: yalnızca kayıttaki değer
-            else if (a.required) missing.push(a.name);
+            else if (a.required) {
+              // Veri yoksa (K 28.11, uydurma yok): yalnızca değer listesinde nötr bir seçenek varsa o; "Çok Renkli" gibi içerik iddiası olan değer seçilmez
+              const neutral = !def ? a.values.find((v: any) => /^(belirtilmemiş|belirtilmemis|diğer|diger)$/.test(lo(v.value).trim())) : undefined;
+              if (neutral) attrs.push({ attributeId: a.id, attributeValueId: neutral.id }); else missing.push(a.name);
+            }
           }
           if (missing.length) { no(`zorunlu özellik doldurulamadı: ${missing.join(", ")}`); continue; }
         } catch (e: any) { no(`özellik listesi alınamadı (geçici, yeniden denenecek): ${String(e.message).slice(0, 160)}`); continue; }
