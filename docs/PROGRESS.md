@@ -2,6 +2,12 @@
 
 En yeni üstte. Her oturum sonunda: ne yapıldı, ne doğrulandı, ne açık kaldı, sıradaki adım.
 
+## 96. Yük azaltma, Falez durduruldu, Trendyol yalnızca oyuncak (28.11 akşam)
+- **Trendyol (K):** şimdilik yalnızca oyuncak, %100 güvenli. Kod kapısı `ty_safe.onlyCategory` (varsayılan `oyuncak|puzzle|yapboz`, Trendyol kategori adı uymazsa gönderilmez). Oyuncak dışı/riskli 8 kategori eşlemesi `category_map.marketplace='trendyol_kapali'` (mumluk, halı, kozmetik×2, kılıf, LEGO, Asya Bricks, can yeleği).
+- **Falez (K):** kendi XML'i durduruldu (`suppliers.active=false`), 833 ürün stok 0, HB'deki 236 ilan stok 0. Aynı mobilyalar Bezos'ta kalıyor.
+- **Sunucu yükseltilmeyecek (K):** HB senkronu 30 dk (`trentakip-sync-vps@hepsiburada.timer.d/zz-interval.conf`, :04/:34; sunucudaki `kaydir.conf`'u ezer), Akıllı Bayi 240 dk, 24 eski Trendyol `link_listings` işi iptal, Postgres `random_page_cost=1.1` (SSD). Ölçüm: 2 çekirdek, CPU bekleme %22, iowait %19; HB 239 dk/gün, tedarikçi içe aktarma 160 dk/gün CPU.
+- **Açık:** Bezos (5.6k) ve Toptancım (11k) her turda "barkod başka üründe" hatası (boşa iş); yereldeki commit edilmemiş `worker/import-xml.ts` `reconcileBarcodes` çalışması bunu hedefliyor. Bezos 141k / Toptancım 43k kayıt (XML 11k/16k): kalkan ürünleri arşivlemek için önce içe aktarma geri dönen ürünü yeniden açmalı (şu an açmıyor).
+
 ## 2026-11-28 (95) — Yeni Trendyol mağazası, Pazarama, yeni tedarikçiler, temkinli marka kuralları
 - **Yeni Trendyol mağazası devrede (K 27.11 "eski mağazayı unut"):** kimlik + adres (sevkiyat 8240990, iade 8240991) `/etc/trentakip/env`; eski bilgiler `/etc/trentakip/trendyol-eski-magaza.env` (devre dışı). Eski 83.354 ilan `marketplace='trendyol_eski'` (silinmedi), 308 eski iş iptal. `halt:trendyol` 28.11 kaldırıldı. İlk ürün gönderildi (8682130990851 Onyıl puzzle, batch hatasız, onay bekliyor).
 - **Temkinli marka (K 27.11):** markasız ürün Trendyol'a yalnızca "Ürünümün Markası Yok" (id 3024252) ile ve yalnızca iki görsel model fotoğraf/ambalaj/metinde marka görmezse (`Markasız doğrulandı`=evet, worker/vision-attrs.ts). Pazarama'ya da yalnızca bu doğrulamayla. Korumalı markalar genişletildi (oyuncak: Lego, Hasbro, Mattel, Barbie, Fisher-Price, Nerf...; otomobil: Porsche, Honda, Dodge, BYD...; başka marka bloklar: LOZ, Panlos, CADA). Rastgele üretilmiş barkod engeli (GS1 ülke aralığı + migration 101 firma kodu). ÖZSARAY kullanılmaz (K'nın değil). NW NessiWorld/BEZOS/Akıllı Bayi yer tutucu.
