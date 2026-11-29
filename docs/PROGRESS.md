@@ -2,6 +2,13 @@
 
 En yeni üstte. Her oturum sonunda: ne yapıldı, ne doğrulandı, ne açık kaldı, sıradaki adım.
 
+## 100. Mardoni canlıda, ÖzSaray Halılar eşlemesi, yeniden deneme seyreltme (29.11 gece)
+- **Mardoni (hepsiburada2):** pilot 142 Bezos ürünü (job 5077) 211 seçenek gönderildi; parti 1.000 ürün (job 5078-5082, `tmp_mardoni_batch_29_11`, önce xmloyuncak sonra Bezos, ÖzSaray'da hiç ilanı olmayan, stok >=3, kategorisi eşli) ~1.360 seçenek gönderildi, ~340 özellik hatası, ~200 stok yok. HB listesi 02:03'te 903 ilan gösterdi. Kalan aday ~12.200 ürün (çoğu Bezos; Akıllı Bayi stok doğrulaması bekliyor).
+- **HATA (benim) ve düzeltme:** parti işi ayrı systemd biriminde, saatlik `sync-vps@hepsiburada2` ile AYNI ANDA çalıştı; başta okuduğu 6 ilanlık eski listeyle bitişte görülmeyenleri "gone" yaptı (910 ilan). Geri alındı (yedek `tmp_mardoni_gone_fix_29_11`; 903 pending_approval, 7 rejected). Ders: elle gönderim zamanlı senkronla çakışmamalı (`listings.ts` gone işareti çalışma başındaki listeye dayanır).
+- **Halılar:** category_map hepsiburada `Halılar` -> 60000307 Makina Halısı (343 Bezos YoudayHomeCollection, hepsi makine halısı). Job 5083 sırada, normal senkronla gidecek. SEND_DRY ÖzSaray'da yalnızca işi değil 119 bin ilanın fiyat denemesini de yaptığı için (2 saat, senkronu yavaşlattı) durduruldu; ÖzSaray için iş-bazlı kuru gönderim yok (açık iş).
+- **Yeniden deneme:** özellik/görsel hataları 6 yerine 24 saatte bir (902a06a); saatte ~3.600 hatalı ilan baştan deneniyor, ~20'si geçiyordu.
+- **Görsel tanıma kotası:** OpenRouter ücretsiz katman, kredi 0 (günde 50 istek). Artırma K ödemesi gerektirir (10$ -> günde 1.000) ya da Google AI Studio faturalandırma.
+
 ## 99. Pazarama: gerçek marka yolu, kategori eşlemesi, 41 ürün satışta, saatlik senkron (28.11 gece)
 - **Fiyat güvenliği:** `marketplace_settings.pazarama`: komisyon %20 + KDV (etkin %24; Pazarama resmi tablosu bulunamadı, ikincil kaynaklar KDV hariç %12-20 diyor, güvenli taraf), ödeme/pazaryeri payı %1,5, min stok 5; kargo/kâr/net-kâr tabanı genel ayardan (kargo basamakları 105/113/115). Pilot fiyatlar net kâr %15-20 (medyan ~102 TL), zarar yok; fiyatlar yüksek (maliyetin ~2,4 katı), gerçek komisyon düşükse K indirir.
 - **Marka kapısı** (`worker/core/pz-brand.ts`, db-products.ts yalnızca çağrı): (1) GERÇEK MARKA: marka yer tutucu değil + gerçek GTIN (GS1 + katalogda >=3 üründe geçen firma kodu) + lisanslı/korumalı marka yok (ty-safe LICENSED + Pazarama ek karakter listesi) + marka Pazarama listesinde BİREBİR var -> kendi markasıyla; Pazarama'da yoksa gönderilmez. (2) MARKASIZ: yer tutucu marka yalnızca "Markasız doğrulandı"=evet ile (Pazarama'da resmi Markasız/Diğer markası YOK, canlı arama). Testler: tests/pz-brand.test.ts.
