@@ -15,7 +15,7 @@ import { isHb, mpLabel } from "./core/mp-family.ts";
 import { createTrendyol } from "./marketplaces/trendyol.ts";
 import { hbClient, hbPackagesByOrder, hbSendInvoiceLink, type HbPackage } from "./marketplaces/hepsiburada.ts";
 import { EarsivClient } from "../lib/earsiv.ts";
-import { mpDiscInInvoice } from "../lib/invoice-build.ts";
+import { invoiceItemName, mpDiscInInvoice } from "../lib/invoice-build.ts";
 import { invoiceDiag, verifyInvoice } from "../lib/invoice-verify.ts";
 
 const mode = process.argv[2] === "apply" ? "apply" : "dry";
@@ -125,7 +125,7 @@ try {
       if (r.vat != null && !unknownRate && Math.abs(Number(r.vat) - expectedVat) > 0.05) throw new Error(`KDV uyuşmuyor: faturada ${Number(r.vat).toFixed(2)}, ürün oranına göre ${expectedVat.toFixed(2)}`);
       // 2) GİB belgesi
       const html = await gib.invoiceHtml(r.ettn, true);
-      const v = verifyInvoice({ html, ettn: r.ettn, belgeNo: r.belge_no, orderNo: o.order_no ?? "", amount: Number(r.amount), customerName: corp?.company ?? o.customer_name, vat: r.vat != null ? Number(r.vat) : null, lineTitles: lines.map((l) => String(l.title ?? "")) });
+      const v = verifyInvoice({ html, ettn: r.ettn, belgeNo: r.belge_no, orderNo: o.order_no ?? "", amount: Number(r.amount), customerName: corp?.company ?? o.customer_name, vat: r.vat != null ? Number(r.vat) : null, lineTitles: lines.map((l) => invoiceItemName(String(l.title ?? ""))) }); // faturadaki ad gibi: Trendyol satırının sonundaki kod ve ", one size" eki atılır (03.12: 5 fatura bu yüzden takıldı)
       // Tanı yalnızca rapora (veritabanı; günlüğe yazılmaz), ilk 3 başarısız belge
       if (!v.ok && report.filter((x) => x.diag).length < 3) out.diag = invoiceDiag(html, corp?.company ?? o.customer_name);
       if (!v.ok) throw new Error(`GİB belgesi: ${v.problems.join(", ")}`);
