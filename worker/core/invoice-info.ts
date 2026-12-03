@@ -25,6 +25,13 @@ export function tyInvoiceInfo(o: any): OrderInvoiceInfo | null {
 // Hepsiburada: companyName / taxNumber / taxOffice / billingAddress (e-Fatura durumu bildirilmez -> null)
 export function hbInvoiceInfo(x: any): OrderInvoiceInfo | null {
   if (!x) return null;
+  // OMS sipariş ayrıntısı (canlı alan adları 03.12): invoice.taxNumber / taxOffice, ünvan invoice.address.name, adres invoice.address.*
+  const iv = x.invoice;
+  if (iv && typeof iv === "object" && iv.taxNumber) {
+    const ad = iv.address ?? {};
+    return invoiceInfo(ad.name ?? x.companyName, iv.taxNumber, iv.taxOffice, null,
+      { fullAddress: ad.address ?? ad.fullAddress, district: ad.district ?? ad.town, city: ad.city, postalCode: ad.postalCode ?? ad.zipCode });
+  }
   return invoiceInfo(x.companyName, x.taxNumber, x.taxOffice, null,
     { fullAddress: x.billingAddress, district: x.billingDistrict ?? x.billingTown, city: x.billingCity, postalCode: x.billingPostalCode });
 }
