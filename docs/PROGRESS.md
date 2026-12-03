@@ -2,6 +2,12 @@
 
 En yeni üstte. Her oturum sonunda: ne yapıldı, ne doğrulandı, ne açık kaldı, sıradaki adım.
 
+## 101. Tüm satış durduruldu: e-fatura alınamadı (03.12)
+- K: "sistemleri komple kapatacağız, e-fatura alamadım". Seçim: satışı durdur (ilanlar silinmez, sipariş/fatura takibi çalışır).
+- `marketplace_settings.sales_paused=true` (hepsiburada, hepsiburada2, pazarama) + `settings.sales_paused=true` (Trendyol). Tam senkron her ilana stok 0 gönderdi: Mardoni 1.226, Pazarama 41, Trendyol 1 (hatasız). ÖzSaray'da yalnızca 3 ilan satıştaydı (121 bin zaten kapalı), o sırada süren turdan sonraki tur sıfırlar. Kısmi senkronlar ve gönderim kuyruğu durdurulmuşken hiçbir şey göndermez.
+- Geri açma: aynı alanları false yap (panel "satışı durdur" / Telegram) ve senkronları başlat.
+- Faturası kesilmemiş siparişler (iptal hariç, pazaryerine yüklenmemiş): HB 14, Trendyol 5 kesilmedi + 5 imzalı-yüklenmemiş. Liste K'nın masaüstünde (git dışı, müşteri verisi içerir); VKN/TCKN sütunu K arşivden dolduracak.
+
 ## 100. Mardoni canlıda, ÖzSaray Halılar eşlemesi, yeniden deneme seyreltme (29.11 gece)
 - **Mardoni (hepsiburada2):** pilot 142 Bezos ürünü (job 5077) 211 seçenek gönderildi; parti 1.000 ürün (job 5078-5082, `tmp_mardoni_batch_29_11`, önce xmloyuncak sonra Bezos, ÖzSaray'da hiç ilanı olmayan, stok >=3, kategorisi eşli) ~1.360 seçenek gönderildi, ~340 özellik hatası, ~200 stok yok. HB listesi 02:03'te 903 ilan gösterdi. Kalan aday ~12.200 ürün (çoğu Bezos; Akıllı Bayi stok doğrulaması bekliyor).
 - **HATA (benim) ve düzeltme:** parti işi ayrı systemd biriminde, saatlik `sync-vps@hepsiburada2` ile AYNI ANDA çalıştı; başta okuduğu 6 ilanlık eski listeyle bitişte görülmeyenleri "gone" yaptı (910 ilan). Geri alındı (yedek `tmp_mardoni_gone_fix_29_11`; 903 pending_approval, 7 rejected). Ders: elle gönderim zamanlı senkronla çakışmamalı (`listings.ts` gone işareti çalışma başındaki listeye dayanır).
