@@ -2,6 +2,12 @@
 
 En yeni üstte. Her oturum sonunda: ne yapıldı, ne doğrulandı, ne açık kaldı, sıradaki adım.
 
+## 102. Faturalar: GİB e-Arşiv portalı artık kesmiyor (satıcı e-Fatura kullanıcısı), HB kurumsal bilgi düzeltmesi (03.12)
+- **Engel:** 19 taslak (HB 14, TY 5) GİB e-Arşiv portalında "Bu mükellef (satıcının kendi VKN/TCKN'si) e-Fatura kullanıcısı" ile reddedildi. Satıcı e-Fatura sistemine kayıtlı olduğu için eski e-Arşiv portalı (lib/earsiv.ts) kullanılamaz; fatura GİB e-Belge/e-Fatura portalından ya da özel entegratörden kesilmeli. Hata kayıtları panel "reset" ile aynı biçimde temizlendi (order_invoices yine 6 signed / 192 uploaded).
+- **İmzalı 5 TY fatura:** yükleme kontrolü "ürün adı uyuşmuyor" diye takılıyordu (satır adındaki kod + ", one size"); `invoice-upload.ts` artık faturadaki ad biçimiyle (invoiceItemName) karşılaştırıyor (3aeed7a). Ardından "Trendyol'da paket yok": siparişler kapanan eski Trendyol hesabına ait, yeni hesap anahtarıyla yüklenemez. PDF'ler K'nın masaüstünde (git dışı), eski hesap panelinden elle yüklenecek. Ayrıca iptal edilmiş HB siparişi 4988019049'un imzalı faturası (GIB2026000000141) portalda iptal edilmeli.
+- **HB kurumsal bilgi hiç okunmuyordu:** OMS ayrıntısında `invoice.taxNumber/taxOffice`, ünvan `invoice.address.name`; `hbInvoiceInfo` düzeltildi + test (7584811). 3 HB kurumsal siparişin bilgisi canlı çekilip orders.address.invoice'a yazıldı. Masaüstü listesinde VKN/vergi dairesi/ünvan 7 kurumsal siparişte dolu.
+- **Yük:** VPS'te steal %57 (sağlayıcı tarafı), yük 29. Satış durduğu için content-fix, supplier-vps, stock-guard, content-audit zamanlayıcıları durduruldu (kayıt /root/paused-timers.txt; satış açılınca yeniden başlat).
+
 ## 101. Tüm satış durduruldu: e-fatura alınamadı (03.12)
 - K: "sistemleri komple kapatacağız, e-fatura alamadım". Seçim: satışı durdur (ilanlar silinmez, sipariş/fatura takibi çalışır).
 - `marketplace_settings.sales_paused=true` (hepsiburada, hepsiburada2, pazarama) + `settings.sales_paused=true` (Trendyol). Tam senkron her ilana stok 0 gönderdi: Mardoni 1.226, Pazarama 41, Trendyol 1 (hatasız). ÖzSaray'da yalnızca 3 ilan satıştaydı (121 bin zaten kapalı), o sırada süren turdan sonraki tur sıfırlar. Kısmi senkronlar ve gönderim kuyruğu durdurulmuşken hiçbir şey göndermez.
