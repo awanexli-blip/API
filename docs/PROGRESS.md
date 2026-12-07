@@ -2,6 +2,12 @@
 
 En yeni üstte. Her oturum sonunda: ne yapıldı, ne doğrulandı, ne açık kaldı, sıradaki adım.
 
+## 103. Kurumsal faturalar e-Fatura portalından kesildi (07.12)
+- **Yöntem:** K e-Fatura portalına girdi ve imzaladı; taslakları Claude doldurdu (kayıttan önce tutar/KDV kontrolü), K'nın isteğiyle gönderdi. K kararı: fatura tarihi 30.11.2026.
+- **Gönderildi + yüklendi:** TY 11829174584 (GIB2026000000007), 11817048741 (008), 11839948108 (009), 11841665455 (010), eski hesaba (ty-old.env); HB 4484132525 (005), hasInvoice=true. `order_invoices` kayıtları uploaded. 005'in GİB durumu son bakışta "Merkez Yanıtı Geldi" (alıcı yanıtı görünmüyor).
+- **Açık, süreli:** K'nın elle kestiği 001/002/003 hatalıydı (TY 11817048741, 11839948108, 11841665455). K, GİB iptal portalından (ebelgebasvuru.gib.gov.tr/iptal-itiraz) talep açtığını söyledi; alıcı teslimden sonraki 8 gün içinde onaylamazsa bu 3 satışın ikişer geçerli faturası kalır.
+- **Kesilmedi:** HB 4874895690 (K iadeyi kabul edecek, taslak 006 iptal). HB 4680375847: alıcı e-Fatura'ya kayıtlı değil, e-Arşiv bekliyor. Bireyseller (HB 10 + TY 11851947655) e-Arşiv bekliyor (entegratör kararı K'da); HB 4281842416 iade edildi, 4815484418 iade bekliyor: kesmeden önce sor.
+
 ## 102. Faturalar: GİB e-Arşiv portalı artık kesmiyor (satıcı e-Fatura kullanıcısı), HB kurumsal bilgi düzeltmesi (03.12)
 - **Engel:** 19 taslak (HB 14, TY 5) GİB e-Arşiv portalında "Bu mükellef (satıcının kendi VKN/TCKN'si) e-Fatura kullanıcısı" ile reddedildi. Satıcı e-Fatura sistemine kayıtlı olduğu için eski e-Arşiv portalı (lib/earsiv.ts) kullanılamaz; fatura GİB e-Belge/e-Fatura portalından ya da özel entegratörden kesilmeli. Hata kayıtları panel "reset" ile aynı biçimde temizlendi (order_invoices yine 6 signed / 192 uploaded).
 - **İmzalı 5 TY fatura:** yükleme kontrolü "ürün adı uyuşmuyor" diye takılıyordu (satır adındaki kod + ", one size"); `invoice-upload.ts` artık faturadaki ad biçimiyle (invoiceItemName) karşılaştırıyor (3aeed7a). Ardından "Trendyol'da paket yok": siparişler kapanan eski Trendyol hesabına ait, yeni hesap anahtarıyla yüklenemez. PDF'ler K'nın masaüstünde (git dışı), eski hesap panelinden elle yüklenecek. Ayrıca iptal edilmiş HB siparişi 4988019049'un imzalı faturası (GIB2026000000141) portalda iptal edilmeli.
