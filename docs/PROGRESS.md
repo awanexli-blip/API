@@ -2,6 +2,12 @@
 
 En yeni üstte. Her oturum sonunda: ne yapıldı, ne doğrulandı, ne açık kaldı, sıradaki adım.
 
+## 104. Bireysel faturalar e-Arşiv'den kesildi ve yüklendi (08.12)
+- **Düzeltme (102):** e-Arşiv portalı çalışıyor, ama şifreyle değil e-imza/mali mühür oturumuyla (earsivportal.efatura.gov.tr): `EARSIV_PORTAL_FATURA_OLUSTUR`, sayfa `RG_FATURA`, `hangiTip: "Buyuk"`. Panelin şifreli oturumu (`RG_BASITFATURA`, 5000/30000) hâlâ reddedilir. Düzenleme: aynı çağrı, `faturaUuid` = ettn.
+- **İmzalandı (K) + yüklendi, tarih 30.11.2026:** HB 4464376796 (GIB2026000000232), 4110610141 (233), 4755898547 (234), 4015954014 (235), 4644617170 (238), 4680375847 (240), hepsinde hasInvoice=true; TY 11851947655 (239, eski hesap), Invoiced. `order_invoices` uploaded.
+- **Bulunan hata:** eski bireysel HB siparişlerinde `orders.address` boştu, taslaklar adressiz çıkmıştı; imzadan önce OMS fatura adresinden dolduruldu.
+- **Açık:** HB 4793690435 (236) ve 4892195137 (237) imzasız taslak: KDV bizde %10, HB'de %20 (muhasebeci). HB 4653727881 02.12 siparişi, 30.11'e kesilemez (K kararı). HB 4281842416 ve 4815484418 iade edildi (muhasebeci).
+
 ## 103. Kurumsal faturalar e-Fatura portalından kesildi (07.12)
 - **Yöntem:** K e-Fatura portalına girdi ve imzaladı; taslakları Claude doldurdu (kayıttan önce tutar/KDV kontrolü), K'nın isteğiyle gönderdi. K kararı: fatura tarihi 30.11.2026.
 - **Gönderildi + yüklendi:** TY 11829174584 (GIB2026000000007), 11817048741 (008), 11839948108 (009), 11841665455 (010), eski hesaba (ty-old.env); HB 4484132525 (005), hasInvoice=true. `order_invoices` kayıtları uploaded. 005'in GİB durumu son bakışta "Merkez Yanıtı Geldi" (alıcı yanıtı görünmüyor).
