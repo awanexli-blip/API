@@ -295,9 +295,11 @@ async function importSupplier(db: any, sup: any, dry: boolean, actor: string) {
   } catch (e: any) {
     if (dry) throw e;
     await finish({ status: "error", failed: (count.error ?? 0) + errors.length, message: String(e.message).slice(0, 500) });
-    // Telegram: içe aktarma durdu (tedarikçi linki inmedi vb.); stoklar güncellenmiyor demektir. Aynı tedarikçi için 3 saatte bir
+    // Telegram: içe aktarma durdu (tedarikçi linki inmedi vb.); stoklar güncellenmiyor demektir. Aynı tedarikçi için 3 saatte bir.
+    // K 10.12: tek seferlik zaman aşımı (sonraki tur düzeliyor) bildirilmez; yalnızca bir önceki tur da hata verdiyse (üst üste 2)
     const now = new Date();
-    await notifyOnce(db, `import:${sup.code}:${now.toISOString().slice(0, 10)}T${Math.floor(now.getUTCHours() / 3)}`, `📦 <b>${esc(sup.name ?? sup.code)} içe aktarma durdu</b>
+    const { data: prevRun } = await db.from("import_jobs").select("status").eq("source", source).neq("id", job.id).order("started_at", { ascending: false }).limit(1);
+    if (prevRun?.[0]?.status === "error") await notifyOnce(db, `import:${sup.code}:${now.toISOString().slice(0, 10)}T${Math.floor(now.getUTCHours() / 3)}`, `📦 <b>${esc(sup.name ?? sup.code)} içe aktarma durdu</b>
 ${esc(String(e.message).slice(0, 300))}
 Stoklar güncellenmiyor; sorun sürerse Claude'a bildir.`).catch(() => false);
     throw e;
