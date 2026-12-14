@@ -2,6 +2,16 @@
 
 En yeni üstte. Her oturum sonunda: ne yapıldı, ne doğrulandı, ne açık kaldı, sıradaki adım.
 
+## 105. Mardoni yalnızca kendi Bezos bağlantısıyla; ÖzSaray bırakıldı (14-15.12)
+- **K kararı (14.12):** Bezos her mağazaya ayrı XML ve ayrı iskonto verir. Hepsiburada Mardoni (`hepsiburada2`) yalnızca Mardoni'nin Bezos bağlantısındaki ürünlerle çalışacak (sunucu env `BEZOS_MARDONI_XML`; PTT AVM bağlantısı da var, PTT AVM pazaryeri yok, kullanılmadı). 15.12: "ÖzSaray mağazasını unut".
+- **Mardoni temizliği:** HB'deki 1.234 ilanın tamamı silindi (`DELETE listing-external /listings/merchantid/{id}/sku/{hbSku}/merchantsku/{merchantSku}`, canlıda doğrulandı; önce 5 deneme, hata 0). Veritabanında live -> gone. Liste `/var/lib/trentakip/mardoni-deleted.txt`. 336 `sent` ve 360 `error` kayıt duruyor.
+- **Mağazaya özel akış (migration 107, commit f327262):** `app_state mp_source:hepsiburada2` = {supplier: bezos, url_env: BEZOS_MARDONI_XML}. `worker/mp-source.ts` bağlantıyı içe aktarmayla aynı kuralla okur (KDV hariç fiyat * (1+kdv), varyant fiyatı/kodu), `mp_variant_source`'a yazar. `db-products.ts`: ayar varsa yalnızca bu varyantlar gönderilir, maliyet/stok buradan; akışta olmayanın stoğu 0. `mp-split`: mağazalardan birinde mp_source varsa "tek HB mağazası" kuralı uygulanmaz. Testler `mp-source.test.ts`, `mp-family.test.ts`, tümü geçti. Zamanlayıcı `trentakip-mp-source.timer` (:20/:50, ağır iş kilidi, keys.env VPS_*).
+- **İlk okuma:** 96.889 ürün, 145.306 varyant, 136.791'i veritabanında eşleşti, 8.515'i veritabanında yok (yeni ürün, henüz açılmıyor), 92.006 stoklu.
+- **Kapalı (K söylemeden açma):** `trentakip-sync-vps@hepsiburada2.timer` ve `trentakip-sync-vps@hepsiburada.timer` (ÖzSaray) durduruldu + disabled. Satış durdurma (03.12) sürüyor; stok koruyucu ve sipariş işleri çalışıyor.
+- **Telegram (10.12, d1ea95e):** tek seferlik tedarikçi zaman aşımı bildirilmez (üst üste 2 hata), monitör supplier-vps'i saymaz.
+- **Bezos iade faturası (10.12):** GIB2026000000011 (e-Fatura, İADE, BEF2026000000799 karşılığı, 608,68 TL) K imzaladı, gönderildi, PDF Bezos paneline yüklendi.
+- **Açık:** (1) Mardoni siparişleri hangi Bezos hesabından verilecek (şu an tek `BEZOS_API_KEY`); (2) Mardoni'yi açınca hepsiburada2 zamanlayıcısını etkinleştir; 8.515 yeni ürün için ürün açma; (3) sunucu yükü (2 çekirdek, yük 15-40): satış kapalıyken senkron/aktarım/içerik düzeltmeyi saatte bire indirme önerisi K'da; (4) Mardoni/ÖzSaray maliyet karşılaştırması yük yüzünden yapılamadı.
+
 ## 104. Bireysel faturalar e-Arşiv'den kesildi ve yüklendi (08.12)
 - **Düzeltme (102):** e-Arşiv portalı çalışıyor, ama şifreyle değil e-imza/mali mühür oturumuyla (earsivportal.efatura.gov.tr): `EARSIV_PORTAL_FATURA_OLUSTUR`, sayfa `RG_FATURA`, `hangiTip: "Buyuk"`. Panelin şifreli oturumu (`RG_BASITFATURA`, 5000/30000) hâlâ reddedilir. Düzenleme: aynı çağrı, `faturaUuid` = ettn.
 - **İmzalandı (K) + yüklendi, tarih 30.11.2026:** HB 4464376796 (GIB2026000000232), 4110610141 (233), 4755898547 (234), 4015954014 (235), 4644617170 (238), 4680375847 (240), hepsinde hasInvoice=true; TY 11851947655 (239, eski hesap), Invoiced. `order_invoices` uploaded.
