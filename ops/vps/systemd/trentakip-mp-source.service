@@ -7,6 +7,8 @@ Wants=network-online.target
 Type=oneshot
 User=trentakip
 EnvironmentFile=/etc/trentakip/env
+# Sunucu veritabanı (SUPABASE_URL / anahtar burada; env dosyasındaki Supabase yalnızca acil yedek)
+EnvironmentFile=/etc/trentakip/keys.env
 Environment=NODE_OPTIONS=--max-old-space-size=1536
 WorkingDirectory=/opt/trentakip
 # Büyük XML (Bezos ~260 MB): ağır iş kilidi (aynı anda tek ağır iş, K 18.11)
