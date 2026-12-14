@@ -14,6 +14,7 @@ import { loadBrandMatcher, neutralizeCompat } from "./brand-risk.ts";
 import { genderOf } from "./attr-infer.ts";
 import { isHb, catalogMp } from "./mp-family.ts";
 import { siblingHeld } from "./mp-split.ts";
+import { loadMpSource, applyMpSource, filterProductsByMpSource } from "./mp-source.ts";
 import { tySafeCheck, parseTySafe, brandKey, TY_NOBRAND, type TySafeCfg } from "./ty-safe.ts";
 import { pzBrandGate, loadPzPrefixes } from "./pz-brand.ts";
 // K 27.11: iki görsel model fotoğraf/ambalaj/metinde marka görmedi (worker/vision-attrs.ts) -> Trendyol "Ürünümün Markası Yok"
@@ -128,6 +129,9 @@ export async function dbInventory(ctx: DbCtx): Promise<{ items: InventoryItem[];
   }
   // K 15.11 engel listesi (Trendyol'da Toptancım kapalı): ilan arşivden geri çıkmış olsa da stok 0 gider (17.11: 2.956 ilan "stok geldi" ile açılmış, 2.420'si stoklu satıştaydı)
   const excl = await loadExclusions(ctx.db, ctx.marketplaceId);
+  // K 14.12 mağazaya özel tedarikçi akışı (migration 107): ayar varsa yalnızca akıştaki varyantlar satılır, maliyet/stok akıştan
+  const mpSrc = await loadMpSource(ctx.db, ctx.marketplaceId);
+  if (mpSrc) (stats as any).mpSource = mpSrc.size;
   // Anahtar sıralı sayfalama (OFFSET sırasız ve derin sayfada yavaştı: ilan atlanabilir/çift gelebilirdi)
   for (let last = ""; ; ) {
     // Yük altında zaman aşımı: 3 deneme, artan bekleme. 27.11: hata sessizce "bitti" sayılıyordu, 6815/6859/7060 turlarında
@@ -135,7 +139,7 @@ export async function dbInventory(ctx: DbCtx): Promise<{ items: InventoryItem[];
     let res: any;
     for (let t = 1; ; t++) {
       res = await ctx.db.from("marketplace_listings")
-        .select("listing_key, product_id, price_day, price_day_base, product_variants(stock, reserved, cost_price), products(source, status, cost_price, currency, vat_rate, category, brand, desi, title, attributes)")
+        .select("listing_key, product_id, variant_id, price_day, price_day_base, product_variants(stock, reserved, cost_price), products(source, status, cost_price, currency, vat_rate, category, brand, desi, title, attributes)")
         .eq("marketplace", ctx.marketplaceId).not("variant_id", "is", null).gt("listing_key", last).order("listing_key").limit(1000);
       if (!res.error || t >= 3 || res.error.code === "42P01") break;
       await new Promise((r) => setTimeout(r, 3000 * t));
@@ -148,8 +152,8 @@ export async function dbInventory(ctx: DbCtx): Promise<{ items: InventoryItem[];
     if (!data?.length) break;
     last = (data as any[])[data.length - 1].listing_key;
     for (const r of data as any[]) {
-      const p = r.products, v = r.product_variants, key = r.listing_key as string;
-      if (!p || !v || p.source === "xml:bayilik") continue; // BayilikXML ilanları XML akışında
+      const p = r.products, v0 = r.product_variants, key = r.listing_key as string;
+      if (!p || !v0 || p.source === "xml:bayilik") continue; // BayilikXML ilanları XML akışında
       if (p.source === "manual") continue; // K 14.11: elle eklediği ürünlerin fiyat ve stoğu tamamen K'da, senkron göndermez
       if (ctx.sources && !ctx.sources.has(p.source)) continue; // kısmi senkron: başka sistemin yönettiği ilan
       stats.listings++;
@@ -157,6 +161,8 @@ export async function dbInventory(ctx: DbCtx): Promise<{ items: InventoryItem[];
       ctx.scopeText?.set(key, { cat: p.category ?? "", title: p.title ?? "" }); // faaliyet kapsamı (lib/scope.ts): pazaryeri kategorisi yoksa tedarikçi yolu
       const ls = ctx.lsBy.get(key);
       if (!ls || (ls.status ?? "active") !== "active") { stats.notLive++; continue; } // onay bekleyen / kapalı ilana gönderilemez
+      const v = applyMpSource(mpSrc, r.variant_id, v0);
+      if (!v) { items.push({ id: key, price: null, quantity: 0 }); stats.zeroed++; (stats as any).mpSourceMissing = ((stats as any).mpSourceMissing ?? 0) + 1; continue; } // mağazanın akışında yok: satılmaz
       const avail = Math.max(0, Number(v.stock ?? 0) - Number(v.reserved ?? 0));
       const ov = ctx.overrides?.get(key);
       if (ov?.hidden) { items.push({ id: key, price: null, quantity: 0 }); stats.zeroed++; continue; } // panelde gizlenen ilan
@@ -234,7 +240,7 @@ export function pickBrand(spec: string, sku: string): string {
   return list[h % list.length];
 }
 
-export type SendResult = { jobs: number; sent: number; errors: number; noStock: number; otherStore?: number; excluded?: number; cheaperElsewhere?: number; batchIds: string[]; keys: Map<string, number> };
+export type SendResult = { jobs: number; sent: number; errors: number; noStock: number; otherStore?: number; excluded?: number; notInMpSource?: number; cheaperElsewhere?: number; batchIds: string[]; keys: Map<string, number> };
 
 export async function processSendJobs(ctx: DbCtx, worker: string): Promise<SendResult> {
   const out: SendResult = { jobs: 0, sent: 0, errors: 0, noStock: 0, batchIds: [], keys: new Map() };
@@ -311,6 +317,7 @@ export async function processSendJobs(ctx: DbCtx, worker: string): Promise<SendR
   }
   const keyFor = (source: string, v: any) => (ctx.mp.listingKeyFor ? ctx.mp.listingKeyFor(source, v) : listingKeyOf(source, v));
   const needsCategory = ctx.mp.requiresCategory !== false;
+  const mpSrc = await loadMpSource(ctx.db, ctx.marketplaceId); // K 14.12 mağazaya özel tedarikçi akışı (migration 107)
   const excl = await loadExclusions(ctx.db, ctx.marketplaceId); // K 15.11: Trendyol'da toptancım kapalı, geri çekilen revize ilanlar
 
   for (const job of jobs as any[]) {
@@ -324,6 +331,8 @@ export async function processSendJobs(ctx: DbCtx, worker: string): Promise<SendR
       const { data: products0, error: pe } = await ctx.db.from("products").select("*, product_variants(*), product_images(url, position)").in("id", ids);
       if (pe) throw new Error(pe.message);
       let products = (products0 ?? []).filter((p: any) => { const x = excl.excluded(p.source, p.id); if (x) out.excluded = (out.excluded ?? 0) + 1; return !x; });
+      // K 14.12 mağazaya özel akış: yalnızca akıştaki varyantlar, maliyet/stok akıştan (migration 107)
+      if (mpSrc) { const f = filterProductsByMpSource(mpSrc, products); products = f.products; if (f.dropped) out.notInMpSource = (out.notInMpSource ?? 0) + f.dropped; }
       // K 16.11: birebir aynı ürün başka tedarikçide daha ucuz ve stokluysa pahalısı yeni ilan olarak açılmaz (product_dupes, worker/supplier-dupes.ts)
       {
         const { data: dup } = await ctx.db.from("product_dupes").select("product_id, group_id, cheapest").in("product_id", products.map((p: any) => p.id)).eq("cheapest", false);

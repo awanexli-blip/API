@@ -81,10 +81,11 @@ check("heldVariants: yalnızca engelleyen durumdaki varyantlar", (() => {
   return h.has("a") && h.has("c") && h.has("e") && !h.has("b") && !h.has("d") && h.size === 3;
 })());
 // Sahte veritabanı: marketplace_listings(marketplace, variant_id, status)
-const fakeDb = (rows: { marketplace: string; variant_id: string; status: string }[], fail = false) => ({
-  from: () => {
+const fakeDb = (rows: { marketplace: string; variant_id: string; status: string }[], fail = false, appState: Record<string, string> = {}) => ({
+  from: (t: string) => {
     const f: Record<string, any> = {};
     const q: any = { select: () => q, eq: (k: string, v: any) => { f[k] = v; return q; }, in: (k: string, v: any[]) => { f[`in:${k}`] = v; return q; },
+      maybeSingle: async () => ({ data: t === "app_state" && appState[f.key] != null ? { value: appState[f.key] } : null }), // mağaza akışı ayarı (K 14.12)
       then: (res: any) => res(fail ? { error: { message: "bağlantı yok" } } : { data: rows.filter((r) => r.marketplace === f.marketplace && f["in:variant_id"].includes(r.variant_id) && f["in:status"].includes(r.status)) }) };
     return q;
   },
@@ -104,6 +105,13 @@ check("boş liste: sorgu yok", (await siblingHeld(fakeDb(rowsDb, true), "hepsibu
 check("okuma hatası: gönderim durur (güvenli taraf)", await siblingHeld(fakeDb(rowsDb, true), "hepsiburada2", ["v1"]).then(() => false, (e: any) => /gönderim durduruldu/.test(e.message)));
 const many = Array.from({ length: 450 }, (_, i) => `x${i}`);
 check("200'lük parçalar (450 varyant)", (await siblingHeld(fakeDb([{ marketplace: "hepsiburada", variant_id: "x449", status: "live" }]), "hepsiburada2", many)).has("x449"));
+// K 14.12: mağazalardan biri kendi tedarikçi akışıyla çalışıyorsa (mp_source) kural iki yönde de uygulanmaz
+{
+  const st = { "mp_source:hepsiburada2": JSON.stringify({ supplier: "bezos", url_env: "BEZOS_MARDONI_XML" }) };
+  check("mp_source (Mardoni): Mardoni'ye gönderimde ÖzSaray ilanı engellemez", (await siblingHeld(fakeDb(rowsDb, false, st), "hepsiburada2", ["v1", "v2"])).size === 0);
+  check("mp_source (Mardoni): ÖzSaray'a gönderimde Mardoni ilanı engellemez", (await siblingHeld(fakeDb(rowsDb, false, st), "hepsiburada", ["v3"])).size === 0);
+  check("mp_source yok: kural sürer", (await siblingHeld(fakeDb(rowsDb, false, {}), "hepsiburada2", ["v1"])).has("v1"));
+}
 
 // --- Buybox: iki mağazamız birbirini rakip saymaz (her mağaza kendi adıyla bulunur)
 {

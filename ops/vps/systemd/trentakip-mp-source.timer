@@ -1,0 +1,10 @@
+[Unit]
+Description=Trentakip mağaza akışı (Bezos rehberi: 30-60 dakikada bir çek)
+
+[Timer]
+OnCalendar=*-*-* *:20,50:00
+RandomizedDelaySec=60
+Persistent=false
+
+[Install]
+WantedBy=timers.target
