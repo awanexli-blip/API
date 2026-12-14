@@ -7,12 +7,12 @@ Wants=network-online.target
 Type=oneshot
 User=trentakip
 EnvironmentFile=/etc/trentakip/env
-# Sunucu veritabanı (SUPABASE_URL / anahtar burada; env dosyasındaki Supabase yalnızca acil yedek)
+# Sunucu veritabanı: keys.env VPS_SUPABASE_URL / VPS_SERVICE_ROLE_KEY (env dosyasındaki Supabase yalnızca acil yedek)
 EnvironmentFile=/etc/trentakip/keys.env
 Environment=NODE_OPTIONS=--max-old-space-size=1536
 WorkingDirectory=/opt/trentakip
 # Büyük XML (Bezos ~260 MB): ağır iş kilidi (aynı anda tek ağır iş, K 18.11)
-ExecStart=/usr/bin/flock -w 3600 /run/lock/trentakip-heavy.lock /usr/bin/node --experimental-strip-types worker/mp-source.ts hepsiburada2
+ExecStart=/usr/bin/flock -w 3600 /run/lock/trentakip-heavy.lock /bin/sh -c "SUPABASE_URL=$VPS_SUPABASE_URL SUPABASE_SERVICE_ROLE_KEY=$VPS_SERVICE_ROLE_KEY exec /usr/bin/node --experimental-strip-types worker/mp-source.ts hepsiburada2"
 TimeoutStartSec=90min
 Nice=10
 NoNewPrivileges=true
