@@ -1,6 +1,6 @@
 // Mağazaya özel tedarikçi akışı (K 14.12, migration 107): Mardoni yalnızca kendi Bezos bağlantısındaki ürünleri, o bağlantının
 // iskontolu maliyeti ve stoğuyla satar. Ayar yoksa hiçbir şey değişmez.
-import { parseMpSourceCfg, applyMpSource, filterProductsByMpSource, loadMpSource, type MpSrc } from "../core/mp-source.ts";
+import { parseMpSourceCfg, applyMpSource, filterProductsByMpSource, loadMpSource, applyMinSale, loadMinSalePrice, type MpSrc } from "../core/mp-source.ts";
 import { rowsFromPayloads, pruneSafe } from "../mp-source.ts";
 import { supplierPayload, itemsToGroups } from "../../lib/supplier-xml.ts";
 
@@ -66,5 +66,12 @@ check("okuma: ayar yok -> null", (await loadMpSource(fakeDb(null, []), "hepsibur
 { const m = await loadMpSource(fakeDb('{"supplier":"bezos","url_env":"X"}', [{ variant_id: "v1", cost_price: "10.5", stock: 3, active: true }]), "hepsiburada2"); check("okuma: satırlar", m?.get("v1")?.cost === 10.5 && m?.get("v1")?.stock === 3); }
 check("okuma hatası: atılır", await loadMpSource(fakeDb('{"supplier":"bezos","url_env":"X"}', [], true), "hepsiburada2").then(() => false, () => true));
 check("bozuk ayar: atılır (senkron durur)", await loadMpSource(fakeDb("{bozuk", []), "hepsiburada2").then(() => false, () => true));
+
+// --- Taban satış fiyatı (K 15.12: 70 TL)
+check("taban: altı tabana çekilir", applyMinSale(54.9, 70) === 70);
+check("taban: üstü aynen", applyMinSale(129.9, 70) === 129.9);
+check("taban: ayar yok", applyMinSale(20, null) === 20);
+check("taban okuma: değer", (await loadMinSalePrice({ from: () => { const q: any = { select: () => q, eq: () => q, maybeSingle: async () => ({ data: { value: "70" }, error: null }) }; return q; } }, "hepsiburada2")) === 70);
+check("taban okuma: yok -> null", (await loadMinSalePrice({ from: () => { const q: any = { select: () => q, eq: () => q, maybeSingle: async () => ({ data: null, error: null }) }; return q; } }, "hepsiburada2")) === null);
 
 if (fails) { console.log(`\n${fails} test başarısız`); process.exit(1); }

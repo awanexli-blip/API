@@ -50,3 +50,14 @@ export function filterProductsByMpSource<P extends { product_variants?: any[] }>
   }
   return { products: out, dropped };
 }
+
+/** K 15.12: pazaryeri taban satış fiyatı (app_state 'min_sale_price:<pazaryeri>', TL, KDV dahil). Yoksa null. */
+export async function loadMinSalePrice(db: any, marketplace: string): Promise<number | null> {
+  const { data, error } = await db.from("app_state").select("value").eq("key", `min_sale_price:${marketplace}`).maybeSingle();
+  if (error) throw new Error(`taban fiyat ayarı okunamadı: ${error.message}`);
+  const n = Number(data?.value);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+/** Taban fiyat: formül fiyatı tabanın altındaysa tabana çekilir (kâr artar, zarar olmaz). Elle girilen sabit fiyata dokunulmaz. */
+export const applyMinSale = (price: number, min: number | null | undefined) => (min != null && min > 0 && price < min ? min : price);

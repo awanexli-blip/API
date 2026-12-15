@@ -14,7 +14,7 @@ import { loadBrandMatcher, neutralizeCompat } from "./brand-risk.ts";
 import { genderOf } from "./attr-infer.ts";
 import { isHb, catalogMp } from "./mp-family.ts";
 import { siblingHeld } from "./mp-split.ts";
-import { loadMpSource, applyMpSource, filterProductsByMpSource } from "./mp-source.ts";
+import { loadMpSource, applyMpSource, filterProductsByMpSource, loadMinSalePrice, applyMinSale } from "./mp-source.ts";
 import { tySafeCheck, parseTySafe, brandKey, TY_NOBRAND, type TySafeCfg } from "./ty-safe.ts";
 import { pzBrandGate, loadPzPrefixes } from "./pz-brand.ts";
 // K 27.11: iki görsel model fotoğraf/ambalaj/metinde marka görmedi (worker/vision-attrs.ts) -> Trendyol "Ürünümün Markası Yok"
@@ -22,6 +22,7 @@ const noBrandOk = (p: any) => String(p?.attributes?.["Markasız doğrulandı"] ?
 import { trendyolRuleBlock, inScopeAny, inScopeForSend, vatSuspect, toyMismatch, adultMismatch } from "../../lib/scope.ts";
 
 export type DbCtx = {
+  minSalePrice?: number | null; // K 15.12 taban satış fiyatı (app_state min_sale_price:<pazaryeri>)
   db: any; mp: Marketplace; marketplaceId: string; cfg: PricingConfig; rules: PricingRule[]; fx: Record<string, number>;
   minStock: number; policy: string; catMap: Map<string, any>; existing: Set<string>; lsBy: Map<string, Listing>; lsTitles: Set<string>;
   linked: Set<string>; predict: ((title: string, xmlCategory: string) => any) | null; skip: (why: string) => void; defaultVatRate: number;
@@ -79,7 +80,13 @@ export const listingKeyOf = (source: string, variant: { sku: string; barcode: st
   source === "xml:bayilik" ? `OS13-${variant.sku}` : variant.barcode ?? "";
 
 // Fiyat: tedarikçi maliyeti (döviz çevrilir) + pazaryeri komisyonu + akıllı kâr kuralları
-export function priceFor(ctx: Pick<DbCtx, "fx" | "cfg" | "catMap" | "mp" | "marketplaceId" | "rules" | "shipFor" | "shipCfg" | "dyn" | "comp" | "skip">, p: any, v: any, key: string | null, stock: number, catName?: string | null) {
+export function priceFor(ctx: Pick<DbCtx, "fx" | "cfg" | "catMap" | "mp" | "marketplaceId" | "rules" | "shipFor" | "shipCfg" | "dyn" | "comp" | "skip" | "minSalePrice">, p: any, v: any, key: string | null, stock: number, catName?: string | null) {
+  const r = priceFor0(ctx, p, v, key, stock, catName);
+  // K 15.12 taban satış fiyatı: formül fiyatı altındaysa tabana (elle girilen sabit fiyat hariç)
+  if (r.ok && !("fixed" in r && r.fixed) && ctx.minSalePrice && r.price < ctx.minSalePrice) return { ...r, price: applyMinSale(r.price, ctx.minSalePrice), minSale: true };
+  return r;
+}
+function priceFor0(ctx: Pick<DbCtx, "fx" | "cfg" | "catMap" | "mp" | "marketplaceId" | "rules" | "shipFor" | "shipCfg" | "dyn" | "comp" | "skip">, p: any, v: any, key: string | null, stock: number, catName?: string | null) {
   const cost0 = Number(v.cost_price ?? p.cost_price) * (ctx.fx[p.currency ?? "TRY"] ?? 0);
   const cost = Number.isFinite(cost0) && cost0 > 0 ? cost0 : 0;
   // Ürün formunda girilen satış fiyatı (KDV dahil; "Satış fiyatı@hepsiburada" o pazaryerinde ezer): olduğu gibi gider (K, 28.10:
@@ -132,6 +139,7 @@ export async function dbInventory(ctx: DbCtx): Promise<{ items: InventoryItem[];
   // K 14.12 mağazaya özel tedarikçi akışı (migration 107): ayar varsa yalnızca akıştaki varyantlar satılır, maliyet/stok akıştan
   const mpSrc = await loadMpSource(ctx.db, ctx.marketplaceId);
   if (mpSrc) (stats as any).mpSource = mpSrc.size;
+  ctx.minSalePrice = await loadMinSalePrice(ctx.db, ctx.marketplaceId);
   // Anahtar sıralı sayfalama (OFFSET sırasız ve derin sayfada yavaştı: ilan atlanabilir/çift gelebilirdi)
   for (let last = ""; ; ) {
     // Yük altında zaman aşımı: 3 deneme, artan bekleme. 27.11: hata sessizce "bitti" sayılıyordu, 6815/6859/7060 turlarında
@@ -318,6 +326,7 @@ export async function processSendJobs(ctx: DbCtx, worker: string): Promise<SendR
   const keyFor = (source: string, v: any) => (ctx.mp.listingKeyFor ? ctx.mp.listingKeyFor(source, v) : listingKeyOf(source, v));
   const needsCategory = ctx.mp.requiresCategory !== false;
   const mpSrc = await loadMpSource(ctx.db, ctx.marketplaceId); // K 14.12 mağazaya özel tedarikçi akışı (migration 107)
+  ctx.minSalePrice = await loadMinSalePrice(ctx.db, ctx.marketplaceId);
   const excl = await loadExclusions(ctx.db, ctx.marketplaceId); // K 15.11: Trendyol'da toptancım kapalı, geri çekilen revize ilanlar
 
   for (const job of jobs as any[]) {
